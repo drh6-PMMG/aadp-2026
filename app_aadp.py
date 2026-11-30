@@ -4356,8 +4356,16 @@ SITS_RECOND = (
 )
 SITS_NAO_ATIVA = SITS_RECOND + (
     "RES. TEMPO SERVICO", "RESER.NAO REMUNERADA", "RES.TEMPO EFET.SERV.",
-    "REFORMA INCAP.FISICA", "REFORMA P/ INVALIDEZ", "EXCLUIDO",
+    "AFAST.AG.TRANSF.RES.", "RESERVA CARGO ELETIV",
+    "REFORMA INCAP.FISICA", "REFORMA P/ INVALIDEZ",
+    "REF QOR/QPR INCAP. F", "PRACA ADIDO.AG.REF",
+    "PERDA P/G RES/REF", "PERDA DO POSTO/GRAD",
+    "EXCLUIDO", "AGREG. DESERCAO",
     "MATRICULADO EM CURSO", "JUIZ/TJM",
+)
+_RE_SIT_NAO_ATIVA = re.compile(
+    r"(?:\bRES\.|\bRESER|\bRESERVA|\bTRANSF\.RES|\bREFORMA|\bREF\.|\bREF\s|AG\.REF|RES/REF|EXCLUID|INATIV|RECOND|QOR|QPR|PERDA\s+P/G|PERDA\s+DO\s+POSTO|DESERCAO)",
+    re.IGNORECASE,
 )
 
 
@@ -4423,8 +4431,8 @@ def _load_recond_pm_set(av_f: str, si_f: str, ge_f: str = "", _sig=None):
     return frozenset(pms)
 
 
-def get_recond_pms():
-    """Conjunto de PMs reconduzidos (QOR/QPR) da base do ano selecionado (cache do Drive ou pasta local)."""
+def _pick_year_csv_paths():
+    """Localiza (avaliacoes.csv, SIGEF.csv, geral.csv, sig) para o ano selecionado."""
     y = str(st.session_state.get("selected_year") or "2026")
     cfg = load_config()
     ycfg = get_active_year_config(y, cfg)
@@ -4443,7 +4451,71 @@ def get_recond_pms():
     si_f = _pick("SIGEF.csv")
     ge_f = _pick("geral.csv")
     sig = tuple(os.path.getmtime(p) if p and os.path.exists(p) else 0 for p in (av_f, si_f, ge_f))
+    return av_f, si_f, ge_f, sig
+
+
+def _is_sit_nao_ativa(val: str) -> bool:
+    s = str(val or "").strip().upper()
+    return bool(s) and (s in SITS_NAO_ATIVA or bool(_RE_SIT_NAO_ATIVA.search(s)))
+
+
+@st.cache_data(show_spinner=False)
+def _load_nao_ativa_pm_set(av_f: str, si_f: str, ge_f: str = "", _sig=None):
+    """PMs em situação não-ativa (reserva, reforma, excluído, desertor, inativo no SIGEF) na base do ano."""
+    pms = set()
+    if av_f and os.path.exists(av_f):
+        try:
+            with open(av_f, encoding="cp1252", errors="replace") as f:
+                rd = csv.reader(f, delimiter=";")
+                next(rd, None)
+                for row in rd:
+                    if len(row) > 7 and _is_sit_nao_ativa(row[7]):
+                        k = _pm_key(row[0])
+                        if k:
+                            pms.add(k)
+        except Exception:
+            pass
+    if si_f and os.path.exists(si_f):
+        try:
+            with open(si_f, encoding="cp1252", errors="replace") as f:
+                rd = csv.reader(f, delimiter=";")
+                next(rd, None)
+                for row in rd:
+                    is_inativo = len(row) > 16 and row[16].strip().upper() == "I"
+                    is_sit_na = len(row) > 27 and _is_sit_nao_ativa(row[27])
+                    if is_inativo or is_sit_na:
+                        k = _pm_key(row[0])
+                        if k:
+                            pms.add(k)
+        except Exception:
+            pass
+    if ge_f and os.path.exists(ge_f):
+        try:
+            with open(ge_f, encoding="cp1252", errors="ignore") as f:
+                rd = csv.reader(f, delimiter=";")
+                hdr = next(rd, [])
+                ix_pm = next((i for i, c in enumerate(hdr) if "nrpm (avaliado)" in str(c).lower()), 1)
+                ix_s = next((i for i, c in enumerate(hdr) if "funcional atual (avaliado)" in str(c).lower()), 11)
+                for row in rd:
+                    if len(row) > max(ix_pm, ix_s) and _is_sit_nao_ativa(row[ix_s]):
+                        k = _pm_key(row[ix_pm])
+                        if k:
+                            pms.add(k)
+        except Exception:
+            pass
+    return frozenset(pms)
+
+
+def get_recond_pms():
+    """Conjunto de PMs reconduzidos (QOR/QPR) da base do ano selecionado (cache do Drive ou pasta local)."""
+    av_f, si_f, ge_f, sig = _pick_year_csv_paths()
     return _load_recond_pm_set(av_f, si_f, ge_f, sig)
+
+
+def get_nao_ativa_pms():
+    """Conjunto de PMs com situação funcional não-ativa (reserva/reforma/excluído/inativo) do ano."""
+    av_f, si_f, ge_f, sig = _pick_year_csv_paths()
+    return _load_nao_ativa_pm_set(av_f, si_f, ge_f, sig)
 
 
 def filtrar_grupo(df, pm_col, tipo_col=None):
@@ -4453,13 +4525,14 @@ def filtrar_grupo(df, pm_col, tipo_col=None):
     if not isinstance(df, pd.DataFrame) or df.empty or pm_col not in df.columns:
         return df
     rec = get_recond_pms()
-    is_rec = df[pm_col].map(_pm_key).isin(rec)
+    pm_keys = df[pm_col].map(_pm_key)
+    is_rec = pm_keys.isin(rec)
 
     for qcol in ("Quadro Atual (Avaliado)", "QUADRO", "Quadro"):
         if qcol in df.columns:
             is_rec = is_rec | df[qcol].astype(str).str.strip().str.upper().isin(QUADROS_RECOND)
 
-    sit_col = next((c for c in ("Sit. Funcional", "SIT. FUNCIONAL") if c in df.columns), None)
+    sit_col = next((c for c in ("Sit. Funcional", "SIT. FUNCIONAL", "Situação Funcional Atual (Avaliado)") if c in df.columns), None)
     if sit_col:
         sit_up = df[sit_col].astype(str).str.strip().str.upper()
         is_rec = is_rec | sit_up.isin(SITS_RECOND)
@@ -4467,9 +4540,10 @@ def filtrar_grupo(df, pm_col, tipo_col=None):
     if grupo_ativo() == "RECONDUZIDO":
         return df[is_rec]
 
-    mask_ativa = ~is_rec
+    nao_at = get_nao_ativa_pms()
+    mask_ativa = (~is_rec) & (~pm_keys.isin(nao_at))
     if sit_col:
-        mask_ativa = mask_ativa & (~sit_up.isin(SITS_NAO_ATIVA))
+        mask_ativa = mask_ativa & (~sit_up.isin(SITS_NAO_ATIVA)) & (~sit_up.str.contains(_RE_SIT_NAO_ATIVA, na=False))
     if tipo_col and tipo_col in df.columns:
         mask_ativa = mask_ativa & (df[tipo_col] == "Ativa")
     return df[mask_ativa]
