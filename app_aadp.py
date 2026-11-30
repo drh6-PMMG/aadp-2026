@@ -1208,6 +1208,93 @@ def get_active_theme() -> str:
     return "light" if t == "light" else "dark"
 
 
+def _ensure_pref_table(c):
+    c.execute("""
+        CREATE TABLE IF NOT EXISTS user_preferences (
+            pm TEXT PRIMARY KEY,
+            theme TEXT DEFAULT 'dark',
+            updated_at TEXT,
+            sidebar_pinned INTEGER DEFAULT 0
+        )
+    """)
+    try:
+        c.execute("ALTER TABLE user_preferences ADD COLUMN sidebar_pinned INTEGER DEFAULT 0")
+    except Exception:
+        pass
+
+
+def load_user_sidebar_pinned(pm: str) -> bool:
+    """Carrega a preferência de barra lateral fixada ('True') ou recolhida ('False', padrão)."""
+    pm_key = str(pm or "").strip()
+    if not pm_key:
+        return False
+    try:
+        conn = sqlite3.connect(_THEME_DB_PATH)
+        c = conn.cursor()
+        _ensure_pref_table(c)
+        c.execute("SELECT sidebar_pinned FROM user_preferences WHERE pm = ?", (pm_key,))
+        row = c.fetchone()
+        conn.commit()
+        conn.close()
+        if row is not None and row[0] is not None:
+            return bool(int(row[0]))
+    except Exception:
+        pass
+    jdata = _read_theme_json()
+    val = jdata.get(f"{pm_key}__sidebar_pinned")
+    if val is not None:
+        return bool(val)
+    try:
+        if "db_logs" in st.session_state:
+            for lg in st.session_state.db_logs:
+                if str(lg.get("pm", "")).strip() == pm_key and str(lg.get("action", "")).strip() == "PREFERENCIA_SIDEBAR":
+                    det = str(lg.get("details", "")).lower()
+                    if "pinned" in det or "fixada" in det:
+                        return True
+                    if "collapsed" in det or "recolhida" in det:
+                        return False
+    except Exception:
+        pass
+    return False
+
+
+def set_user_sidebar_pinned(pm: str, pinned: bool):
+    """Grava a escolha do usuário de manter a barra lateral fixada (True) ou recolhida (False)."""
+    pinned = bool(pinned)
+    st.session_state["user_sidebar_pinned"] = pinned
+    pm_key = str(pm or "").strip()
+    if not pm_key:
+        return
+    try:
+        conn = sqlite3.connect(_THEME_DB_PATH)
+        c = conn.cursor()
+        _ensure_pref_table(c)
+        c.execute("SELECT theme FROM user_preferences WHERE pm = ?", (pm_key,))
+        cur = c.fetchone()
+        cur_theme = cur[0] if cur and cur[0] in ("dark", "light") else get_active_theme()
+        c.execute(
+            "INSERT OR REPLACE INTO user_preferences (pm, theme, updated_at, sidebar_pinned) VALUES (?, ?, ?, ?)",
+            (pm_key, cur_theme, now_br().strftime("%Y-%m-%d %H:%M:%S"), 1 if pinned else 0),
+        )
+        conn.commit()
+        conn.close()
+    except Exception:
+        pass
+    _write_theme_json(f"{pm_key}__sidebar_pinned", pinned)
+    try:
+        if "log_action" in globals():
+            log_action(pm_key, "PREFERENCIA_SIDEBAR", "pinned" if pinned else "collapsed")
+    except Exception:
+        pass
+
+
+def get_sidebar_pinned() -> bool:
+    """Retorna True se o usuário atual optou por manter a barra lateral fixada."""
+    if "user_sidebar_pinned" not in st.session_state and st.session_state.get("authenticated") and st.session_state.get("user_pm"):
+        st.session_state["user_sidebar_pinned"] = load_user_sidebar_pinned(st.session_state["user_pm"])
+    return bool(st.session_state.get("user_sidebar_pinned", False))
+
+
 def _apply_plotly_theme(fig):
     """Ajusta automaticamente cores de textos, eixos e grades dos gráficos Plotly para o tema ativo."""
     try:
@@ -1281,6 +1368,44 @@ _install_plotly_theme_hook()
 
 _active_theme = get_active_theme()
 _is_light = (_active_theme == "light")
+_sidebar_pinned = get_sidebar_pinned() and bool(st.session_state.get("authenticated")) and bool(st.session_state.get("selected_year"))
+
+_sidebar_transform = "translateX(0)" if _sidebar_pinned else "translateX(calc(-100% + 14px))"
+_sidebar_after_css = "" if _sidebar_pinned else """/* Indicador discreto na borda esquerda para mostrar onde passar o mouse */
+[data-testid="stSidebar"]::after {
+  content: "›";
+  position: fixed;
+  right: 1px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 12px;
+  height: 64px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(180deg, rgba(155, 138, 92, 0.85), rgba(197, 176, 120, 0.95), rgba(155, 138, 92, 0.85));
+  color: #111 !important;
+  font-weight: 900;
+  font-size: 13px;
+  border-radius: 6px 0 0 6px;
+  box-shadow: 0 0 12px rgba(155, 138, 92, 0.45);
+  pointer-events: none;
+  transition: opacity 0.2s ease;
+}"""
+_pinned_layout_css = """@media (min-width: 769px) {
+  [data-testid="stMain"],
+  section[data-testid="stMain"],
+  .main {
+    margin-left: 21rem !important;
+    width: calc(100% - 21rem) !important;
+    max-width: calc(100% - 21rem) !important;
+    box-sizing: border-box !important;
+  }
+  [data-testid="stHeader"] {
+    left: 21rem !important;
+    width: calc(100% - 21rem) !important;
+  }
+}""" if _sidebar_pinned else ""
 
 # Paleta Crystal Liquid dinâmica (Light x Dark)
 if _is_light:
@@ -1416,31 +1541,13 @@ button[data-testid="stSidebarCollapseButton"],
   -webkit-backdrop-filter: blur(22px) saturate(170%) !important;
   border-right: 2px solid rgba(155, 138, 92, 0.55) !important;
   box-shadow: 6px 0 32px rgba(0, 0, 0, 0.28), inset -1px 0 0 rgba(255, 255, 255, 0.12) !important;
-  transform: translateX(calc(-100% + 14px)) !important;
+  transform: {_sidebar_transform} !important;
   transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.28s ease !important;
 }}
 
-/* Indicador discreto na borda esquerda para mostrar onde passar o mouse */
-[data-testid="stSidebar"]::after {{
-  content: "›";
-  position: fixed;
-  right: 1px;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 12px;
-  height: 64px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: linear-gradient(180deg, rgba(155, 138, 92, 0.85), rgba(197, 176, 120, 0.95), rgba(155, 138, 92, 0.85));
-  color: #111 !important;
-  font-weight: 900;
-  font-size: 13px;
-  border-radius: 6px 0 0 6px;
-  box-shadow: 0 0 12px rgba(155, 138, 92, 0.45);
-  pointer-events: none;
-  transition: opacity 0.2s ease;
-}}
+{_sidebar_after_css}
+
+{_pinned_layout_css}
 
 [data-testid="stSidebar"]:hover,
 [data-testid="stSidebar"]:focus-within {{
@@ -4882,6 +4989,7 @@ if not st.session_state.authenticated:
                                 st.session_state["_audit_last_page"] = None
                                 log_action(spm, "LOGIN", "Acesso realizado com sucesso")
                                 st.session_state["user_theme"] = load_user_theme(spm)
+                                st.session_state["user_sidebar_pinned"] = load_user_sidebar_pinned(spm)
                                 st.success(f"Bem-vindo, {name}!")
                                 st.rerun()
                             elif status == "Pendente":
@@ -5348,6 +5456,17 @@ with st.sidebar:
             set_user_theme(st.session_state.get("user_pm", ""), "light")
             st.rerun()
 
+    _is_pinned_now = get_sidebar_pinned()
+    if st.button(
+        "◀️ Recolher Barra Lateral" if _is_pinned_now else "📌 Fixar Barra Lateral",
+        use_container_width=True,
+        type="primary" if _is_pinned_now else "secondary",
+        key="btn_toggle_sidebar_pin",
+        help="Mantém a barra lateral sempre fixa ou volta ao modo de recolhimento automático",
+    ):
+        set_user_sidebar_pinned(st.session_state.get("user_pm", ""), not _is_pinned_now)
+        st.rerun()
+
 
     
 
@@ -5597,6 +5716,7 @@ with st.sidebar:
         st.session_state.authenticated = False
         st.session_state.selected_year = None
         st.session_state.pop("user_theme", None)
+        st.session_state.pop("user_sidebar_pinned", None)
         st.session_state.user_pm = ""
 
 
