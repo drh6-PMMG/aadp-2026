@@ -11034,7 +11034,7 @@ if active_page == "Painel Administrador" and st.session_state.user_role == "ADMI
                 key="dl_logs_csv"
             )
 
-@st.cache_data(show_spinner=False)
+@st.cache_resource(ttl=3600, show_spinner=False)
 def load_comissoes_tab_data(_db_path, _drive_com_id, _drive_si_id, _ano="2026"):
     import pandas as pd
     import os
@@ -11082,7 +11082,12 @@ def load_comissoes_tab_data(_db_path, _drive_com_id, _drive_si_id, _ano="2026"):
             pass
 
     try:
-        df_sigef = pd.read_csv(sigef_path, sep=';', encoding='cp1252', dtype=str, on_bad_lines='skip', index_col=False) if sigef_path else pd.DataFrame()
+        _sig_cols = {"NUMERO", "POSTO/GRADUACAO", "NOME SERVIDOR", "NOME RPM", "NOME UNIDADE PRINCIPAL", "QUADRO", "SIT. FUNCIONAL"}
+        df_sigef = pd.read_csv(
+            sigef_path, sep=';', encoding='cp1252', dtype=str,
+            usecols=lambda c: c in _sig_cols,
+            on_bad_lines='skip', index_col=False
+        ) if sigef_path else pd.DataFrame()
     except Exception:
         df_sigef = pd.DataFrame()
         
@@ -11098,7 +11103,7 @@ def load_comissoes_tab_data(_db_path, _drive_com_id, _drive_si_id, _ano="2026"):
         
     return df_sigef, df_com
 
-@st.cache_data(show_spinner=False)
+@st.cache_resource(ttl=3600, show_spinner=False)
 def load_cdp_status_set(_db_path, _drive_geral_id, _drive_metas_id, _ano="2026"):
     import csv, os
     base_dir = os.path.dirname(os.path.abspath(__file__)) if "__file__" in globals() else os.getcwd()
@@ -11174,7 +11179,7 @@ def load_cdp_status_set(_db_path, _drive_geral_id, _drive_metas_id, _ano="2026")
 
     return cdp_pms
 
-@st.cache_data(show_spinner=False)
+@st.cache_resource(ttl=3600, show_spinner=False)
 def load_comissoes_completas_cdp_df(_db_path, _drive_com_id, _drive_si_id, _drive_geral_id, _drive_metas_id, _ano="2026"):
     df_sigef, df_com = load_comissoes_tab_data(_db_path, _drive_com_id, _drive_si_id, _ano=_ano)
     cdp_pms_set = load_cdp_status_set(_db_path, _drive_geral_id, _drive_metas_id, _ano=_ano)
@@ -11670,7 +11675,7 @@ if active_page == "Comissões" and sidebar_active_role.upper() in ("ADMINISTRADO
 # MÓDULO: CONTROLE DO CDP (Metas e Acompanhamentos)
 # ══════════════════════════════════════════════════════════════════════════════
 
-@st.cache_data(show_spinner="⏳ Carregando dados do Controle do CDP...")
+@st.cache_resource(ttl=3600, show_spinner="⏳ Carregando dados do Controle do CDP...")
 def load_controle_cdp_data(_db_path: str = "", _drive_metas_id: str = "", _drive_geral_id: str = "", _drive_si_id: str = "", _ano="2026"):
     """Processa a planilha de Metas e acompanhamentos do ano cruzando com geral.csv e SIGEF.csv."""
     import tempfile
@@ -11833,53 +11838,87 @@ def load_controle_cdp_data(_db_path: str = "", _drive_metas_id: str = "", _drive
         (9, 552, 17), (10, 609, 9), (11, 642, 9), (12, 675, 9)
     ]
 
-    # Agrupar linhas brutas de metas por Instância: (pm_aval, pm_av1, pm_av2)
-    # Se o avaliado tiver o mesmo AV1 e AV2 em vários registros de metas, trata-se de UMA ÚNICA INSTÂNCIA.
+    # Processamento em streaming (linha por linha) para evitar manter todas as 734 colunas x 127k linhas em RAM
     raw_instances = {}
     with open(metas_path, "r", encoding="cp1252", errors="replace") as f_m:
         r_m = csv.reader(f_m, delimiter=";")
         next(r_m, [])
-        for row in r_m:
-            if not row or len(row) < 24:
+        for r in r_m:
+            if not r or len(r) < 24:
                 continue
-            pm_aval = _norm_pm(row[0])
-            pm_av1 = _norm_pm(row[8])
-            pm_av2 = _norm_pm(row[16])
+            pm_aval = _norm_pm(r[0])
+            pm_av1 = _norm_pm(r[8])
+            pm_av2 = _norm_pm(r[16])
             inst_key = (pm_aval, pm_av1, pm_av2)
-            if inst_key not in raw_instances:
-                raw_instances[inst_key] = {
-                    "row_info": row[:24],
-                    "rows": []
-                }
-            raw_instances[inst_key]["rows"].append(row)
+            inst_entry = raw_instances.get(inst_key)
+            if inst_entry is None:
+                inst_entry = (
+                    (
+                        r[1].strip(), r[2].strip(), r[3].strip(), r[4].strip(), r[5].strip(),
+                        r[9].strip(), r[10].strip(), r[12].strip(),
+                        r[17].strip(), r[18].strip(), r[20].strip(),
+                    ),
+                    {},
+                )
+                raw_instances[inst_key] = inst_entry
+            metas_map = inst_entry[1]
+            r_len = len(r)
+            for m_num, start_idx, max_acomps in meta_offsets:
+                if start_idx + 5 >= r_len:
+                    continue
+                d_meta = _parse_d(r[start_idx + 2])
+                if not d_meta:
+                    continue
+                desc_meta = r[start_idx + 1].strip()
+                meta_key = (m_num, desc_meta, d_meta)
+                if meta_key in metas_map:
+                    continue
+                prazo_ini = _parse_d(r[start_idx + 3].strip())
+                prazo_fim = _parse_d(r[start_idx + 4].strip())
+                acomps_av1 = []
+                outros_acomps = 0
+                for k in range(1, max_acomps + 1):
+                    idx_autor = start_idx + 6 + 3 * (k - 1)
+                    idx_data = idx_autor + 2
+                    if idx_data >= r_len:
+                        break
+                    autor_k = _norm_pm(r[idx_autor])
+                    data_k = _parse_d(r[idx_data])
+                    if not data_k:
+                        continue
+                    if autor_k == pm_av1:
+                        acomps_av1.append(data_k)
+                    else:
+                        outros_acomps += 1
+                metas_map[meta_key] = (prazo_ini, prazo_fim, acomps_av1, outros_acomps)
 
     data_atual = now_br().date()
     pms_instances = {}
     metas_detail_rows = []
+    seen_inst_keys = set(raw_instances.keys())
 
-    for (pm_aval, pm_av1, pm_av2), inst_data in raw_instances.items():
-        row0 = inst_data["row_info"]
-        nome_aval = row0[1].strip()
-        posto_aval = row0[2].strip()
-        rpm_aval = row0[3].strip()
-        unid_aval = row0[4].strip()
-        local_aval = row0[5].strip()
-        quadro_aval = row0[6].strip()
-        sit_aval = row0[7].strip()
+    _META_COLS = [
+        "nrPM (Avaliado)", "Nome (Avaliado)", "Posto/Grad. (Avaliado)", "Unidade RPM",
+        "Unidade Principal", "Situação Comissão", "nrPM (AV1)", "Nome (AV1)",
+        "Meta", "Descrição da Meta", "Data Cadastro Meta", "Prazo Inicial", "Prazo Final",
+        "Qtd Acomps AV1", "Qtd Outros Acomps", "Dias (Meta -> 1º Acomp)",
+        "Intervalos Acomps", "Média Dias Lançamentos", "Data Último Acomp", "Data Cadastro Meta ISO",
+    ]
+    _INST_COLS = [
+        "nrPM (Avaliado)", "Nome (Avaliado)", "Posto/Grad. (Avaliado)",
+        "Unidade RPM (Avaliado)", "Unidade Principal (Avaliado)", "Situação Comissão",
+        "Status CDP", "Data do CDP", "Qtd Metas", "Datas das Metas",
+        "Qtd Acomps AV1", "Qtd Outros Acomps", "Média Dias entre Lançamentos",
+        "Último Lançamento", "Dias desde Último Lançamento",
+        "nrPM (AV1)", "Nome (AV1)", "Posto (AV1)", "Unidade Principal (AV1)",
+        "nrPM (AV2)", "Nome (AV2)", "Posto (AV2)", "Unidade Principal (AV2)",
+    ]
 
-        nome_av1 = row0[9].strip()
-        posto_av1 = row0[10].strip()
-        rpm_av1 = row0[11].strip()
-        unid_av1 = row0[12].strip()
-        local_av1 = row0[13].strip()
-
-        nome_av2 = row0[17].strip()
-        posto_av2 = row0[18].strip()
-        rpm_av2 = row0[19].strip()
-        unid_av2 = row0[20].strip()
-        local_av2 = row0[21].strip()
-
-        seen_metas = set()
+    while raw_instances:
+        (pm_aval, pm_av1, pm_av2), (row_info_i, metas_map) = raw_instances.popitem()
+        (nome_aval, posto_aval, rpm_aval, unid_aval, local_aval,
+         nome_av1, posto_av1, unid_av1,
+         nome_av2, posto_av2, unid_av2) = row_info_i
         metas_dates = []
         first_meta_date = None
         total_acomps_av1 = 0
@@ -11892,100 +11931,51 @@ def load_controle_cdp_data(_db_path: str = "", _drive_metas_id: str = "", _drive
         if dt_cdp:
             all_inst_dates.append(dt_cdp)
 
-        for r in inst_data["rows"]:
-            for m_num, start_idx, max_acomps in meta_offsets:
-                if start_idx + 5 >= len(r):
-                    continue
-                d_meta = _parse_d(r[start_idx + 2])
-                if not d_meta:
-                    continue
-                desc_meta = r[start_idx + 1].strip()
-                meta_key = (m_num, desc_meta, d_meta)
-                if meta_key in seen_metas:
-                    continue
-                seen_metas.add(meta_key)
+        for (m_num, desc_meta, d_meta), (prazo_ini, prazo_fim, acomps_av1, outros_acomps) in metas_map.items():
+            if first_meta_date is None or d_meta < first_meta_date:
+                first_meta_date = d_meta
 
-                if first_meta_date is None or d_meta < first_meta_date:
-                    first_meta_date = d_meta
+            metas_dates.append(f"M{m_num}: {d_meta.strftime('%d/%m/%Y')}")
+            all_inst_dates.append(d_meta)
 
-                metas_dates.append(f"M{m_num}: {d_meta.strftime('%d/%m/%Y')}")
-                all_inst_dates.append(d_meta)
+            for data_k in acomps_av1:
+                all_inst_dates.append(data_k)
 
-                prazo_ini = _parse_d(r[start_idx + 3].strip())
-                prazo_fim = _parse_d(r[start_idx + 4].strip())
+            total_acomps_av1 += len(acomps_av1)
+            total_outros_acomps += outros_acomps
 
-                acomps_av1 = []
-                outros_acomps = 0
-                for k in range(1, max_acomps + 1):
-                    idx_autor = start_idx + 6 + 3 * (k - 1)
-                    idx_desc = idx_autor + 1
-                    idx_data = idx_autor + 2
-                    if idx_data >= len(r):
-                        break
-                    autor_k = _norm_pm(r[idx_autor])
-                    data_k = _parse_d(r[idx_data])
-                    if not data_k:
-                        continue
-                    if autor_k == pm_av1:
-                        acomps_av1.append((data_k, r[idx_desc].strip()))
-                        all_inst_dates.append(data_k)
-                    else:
-                        outros_acomps += 1
+            acomps_av1.sort()
+            meta_intervals = []
+            prev_d = d_meta
+            for d_acomp in acomps_av1:
+                diff = (d_acomp - prev_d).days
+                meta_intervals.append(diff)
+                all_inst_intervals.append(diff)
+                prev_d = d_acomp
 
-                total_acomps_av1 += len(acomps_av1)
-                total_outros_acomps += outros_acomps
+            avg_meta_interval = round(sum(meta_intervals) / len(meta_intervals), 1) if meta_intervals else None
+            interv_strs = [f"{diff}d" for diff in meta_intervals]
+            dias_meta_acomp1 = meta_intervals[0] if len(meta_intervals) > 0 else None
 
-                acomps_av1.sort(key=lambda x: x[0])
-                meta_intervals = []
-                prev_d = d_meta
-                acomps_eventos = []
-                for num_ac_idx, (d_acomp, desc_ac) in enumerate(acomps_av1, start=1):
-                    diff = (d_acomp - prev_d).days
-                    meta_intervals.append(diff)
-                    all_inst_intervals.append(diff)
-                    acomps_eventos.append({
-                        "num": num_ac_idx,
-                        "data_str": d_acomp.strftime("%d/%m/%Y"),
-                        "data_iso": d_acomp.strftime("%Y-%m-%d"),
-                        "dias": diff,
-                        "desc": desc_ac
-                    })
-                    prev_d = d_acomp
-
-                avg_meta_interval = round(sum(meta_intervals) / len(meta_intervals), 1) if meta_intervals else None
-                interv_strs = [f"{diff}d" for diff in meta_intervals]
-                dias_meta_acomp1 = meta_intervals[0] if len(meta_intervals) > 0 else None
-
-                m_idx = len(metas_detail_rows)
-                inst_metas_indices.append(m_idx)
-                metas_detail_rows.append({
-                    "nrPM (Avaliado)": pm_aval,
-                    "Nome (Avaliado)": nome_aval,
-                    "Posto/Grad. (Avaliado)": posto_aval,
-                    "Unidade RPM": rpm_aval,
-                    "Unidade Principal": unid_aval,
-                    "Situação Comissão": "Comissão Atual",  # será atualizado após ordenação
-                    "nrPM (AV1)": pm_av1,
-                    "Nome (AV1)": nome_av1,
-                    "Meta": f"Meta {m_num}",
-                    "Descrição da Meta": desc_meta,
-                    "Data Cadastro Meta": d_meta.strftime("%d/%m/%Y"),
-                    "Prazo Inicial": prazo_ini.strftime("%d/%m/%Y") if prazo_ini else "-",
-                    "Prazo Final": prazo_fim.strftime("%d/%m/%Y") if prazo_fim else "-",
-                    "Qtd Acomps AV1": len(acomps_av1),
-                    "Qtd Outros Acomps": outros_acomps,
-                    "Dias (Meta -> 1º Acomp)": dias_meta_acomp1 if dias_meta_acomp1 is not None else "-",
-                    "Intervalos Acomps": " -> ".join(interv_strs) if interv_strs else "-",
-                    "Média Dias Lançamentos": avg_meta_interval if avg_meta_interval is not None else "-",
-                    "Data Último Acomp": acomps_av1[-1][0].strftime("%d/%m/%Y") if acomps_av1 else "-",
-                    "Data Cadastro Meta ISO": d_meta.strftime("%Y-%m-%d"),
-                    "Acomps Eventos": acomps_eventos
-                })
+            m_idx = len(metas_detail_rows)
+            inst_metas_indices.append(m_idx)
+            metas_detail_rows.append([
+                pm_aval, nome_aval, posto_aval, rpm_aval, unid_aval, "Comissão Atual",
+                pm_av1, nome_av1, f"Meta {m_num}", desc_meta, d_meta.strftime("%d/%m/%Y"),
+                prazo_ini.strftime("%d/%m/%Y") if prazo_ini else "-",
+                prazo_fim.strftime("%d/%m/%Y") if prazo_fim else "-",
+                len(acomps_av1), outros_acomps,
+                dias_meta_acomp1 if dias_meta_acomp1 is not None else "-",
+                " -> ".join(interv_strs) if interv_strs else "-",
+                avg_meta_interval if avg_meta_interval is not None else "-",
+                acomps_av1[-1].strftime("%d/%m/%Y") if acomps_av1 else "-",
+                d_meta.strftime("%Y-%m-%d"),
+            ])
 
         if dt_cdp:
             status_cdp = "CDP Cadastrado"
             dt_cdp_str = dt_cdp.strftime("%d/%m/%Y")
-        elif seen_metas and first_meta_date:
+        elif metas_map and first_meta_date:
             status_cdp = "CDP Cadastrado"
             dt_cdp = first_meta_date
             dt_cdp_str = first_meta_date.strftime("%d/%m/%Y")
@@ -12007,42 +11997,27 @@ def load_controle_cdp_data(_db_path: str = "", _drive_metas_id: str = "", _drive
 
         ref_date = dt_cdp or (max(all_inst_dates) if all_inst_dates else date.min)
 
-        inst_row = {
-            "nrPM (Avaliado)": pm_aval,
-            "Nome (Avaliado)": nome_aval,
-            "Posto/Grad. (Avaliado)": posto_aval,
-            "Unidade RPM (Avaliado)": rpm_aval,
-            "Unidade Principal (Avaliado)": unid_aval,
-            "Situação Comissão": "Comissão Atual",  # será atualizado
-            "Status CDP": status_cdp,
-            "Data do CDP": dt_cdp_str,
-            "Qtd Metas": len(seen_metas),
-            "Datas das Metas": "; ".join(metas_dates) if metas_dates else "-",
-            "Qtd Acomps AV1": total_acomps_av1,
-            "Qtd Outros Acomps": total_outros_acomps,
-            "Média Dias entre Lançamentos": avg_inst_interval if avg_inst_interval is not None else "-",
-            "Último Lançamento": last_dt_str,
-            "Dias desde Último Lançamento": dias_desde_ultimo,
-            "nrPM (AV1)": pm_av1,
-            "Nome (AV1)": nome_av1,
-            "Posto (AV1)": posto_av1,
-            "Unidade Principal (AV1)": unid_av1,
-            "nrPM (AV2)": pm_av2,
-            "Nome (AV2)": nome_av2,
-            "Posto (AV2)": posto_av2,
-            "Unidade Principal (AV2)": unid_av2,
-        }
+        inst_row = [
+            pm_aval, nome_aval, posto_aval, rpm_aval, unid_aval, "Comissão Atual",
+            status_cdp, dt_cdp_str, len(metas_map),
+            "; ".join(metas_dates) if metas_dates else "-",
+            total_acomps_av1, total_outros_acomps,
+            avg_inst_interval if avg_inst_interval is not None else "-",
+            last_dt_str, dias_desde_ultimo,
+            pm_av1, nome_av1, posto_av1, unid_av1,
+            pm_av2, nome_av2, posto_av2, unid_av2,
+        ]
 
         if pm_aval not in pms_instances:
             pms_instances[pm_aval] = []
-        pms_instances[pm_aval].append({
-            "inst_key": (pm_aval, pm_av1, pm_av2),
-            "local_aval": local_aval,
-            "dt_cdp": dt_cdp,
-            "ref_date": ref_date,
-            "inst_dict": inst_row,
-            "metas_indices": inst_metas_indices
-        })
+        pms_instances[pm_aval].append((
+            (pm_aval, pm_av1, pm_av2),
+            local_aval,
+            dt_cdp,
+            ref_date,
+            inst_row,
+            inst_metas_indices,
+        ))
 
     # Injetar comissões completas que estão SEM CDP
     for comp in geral_completas:
@@ -12050,69 +12025,145 @@ def load_controle_cdp_data(_db_path: str = "", _drive_metas_id: str = "", _drive
         pm_av1 = comp["pm_av1"]
         pm_av2 = comp["pm_av2"]
         inst_key = (pm_aval, pm_av1, pm_av2)
-        if inst_key not in raw_instances:
-            inst_row = {
-                "nrPM (Avaliado)": pm_aval,
-                "Nome (Avaliado)": comp["nome_aval"],
-                "Posto/Grad. (Avaliado)": comp["posto_aval"],
-                "Unidade RPM (Avaliado)": comp["rpm_aval"],
-                "Unidade Principal (Avaliado)": comp["unid_aval"],
-                "Situação Comissão": "Comissão Atual",
-                "Status CDP": "CDP NÃO Cadastrado",
-                "Data do CDP": "-",
-                "Qtd Metas": 0,
-                "Datas das Metas": "-",
-                "Qtd Acomps AV1": 0,
-                "Qtd Outros Acomps": 0,
-                "Média Dias entre Lançamentos": "-",
-                "Último Lançamento": "-",
-                "Dias desde Último Lançamento": "-",
-                "nrPM (AV1)": pm_av1,
-                "Nome (AV1)": comp["nome_av1"],
-                "Posto (AV1)": comp["posto_av1"],
-                "Unidade Principal (AV1)": comp["unid_av1"],
-                "nrPM (AV2)": pm_av2,
-                "Nome (AV2)": comp["nome_av2"],
-                "Posto (AV2)": comp["posto_av2"],
-                "Unidade Principal (AV2)": comp["unid_av2"],
-            }
+        if inst_key not in seen_inst_keys:
+            seen_inst_keys.add(inst_key)
+            inst_row = [
+                pm_aval, comp["nome_aval"], comp["posto_aval"], comp["rpm_aval"], comp["unid_aval"],
+                "Comissão Atual", "CDP NÃO Cadastrado", "-", 0, "-", 0, 0, "-", "-", "-",
+                pm_av1, comp["nome_av1"], comp["posto_av1"], comp["unid_av1"],
+                pm_av2, comp["nome_av2"], comp["posto_av2"], comp["unid_av2"],
+            ]
             if pm_aval not in pms_instances:
                 pms_instances[pm_aval] = []
-            
-            pms_instances[pm_aval].append({
-                "inst_key": inst_key,
-                "local_aval": comp.get("local_aval", ""),
-                "dt_cdp": cdp_map.get(inst_key),
-                "ref_date": cdp_map.get(inst_key) or date.min,
-                "inst_dict": inst_row,
-                "metas_indices": []
-            })
+            dt_c = cdp_map.get(inst_key)
+            pms_instances[pm_aval].append((
+                inst_key,
+                comp.get("local_aval", ""),
+                dt_c,
+                dt_c or date.min,
+                inst_row,
+                [],
+            ))
 
-    # Atribuição da Situação da Comissão usando a regra unificada:
-    # Só é "Nota Provisória" se: (1) houve transferência de local no SIGEF,
-    # (2) o geral.csv confirma novo CDP aberto após esta instância e (3) houve mudança de AV1 e/ou AV2.
     instances_rows = []
-    for pm_aval, inst_list in pms_instances.items():
-        inst_list.sort(key=lambda x: x["ref_date"], reverse=True)
-        for item in inst_list:
-            _, av1_i, av2_i = item["inst_key"]
+    while pms_instances:
+        pm_aval, inst_list = pms_instances.popitem()
+        inst_list.sort(key=lambda x: x[3], reverse=True)
+        for inst_key_i, loc_i, dt_cdp_i, _ref_i, inst_row_i, metas_idx_i in inst_list:
+            _, av1_i, av2_i = inst_key_i
             sc = _classificar_situacao_comissao(
-                pm_aval,
-                item.get("local_aval", ""),
-                av1_i,
-                av2_i,
-                item.get("dt_cdp"),
-                sigef_map,
-                geral_insts_cdp,
+                pm_aval, loc_i, av1_i, av2_i, dt_cdp_i, sigef_map, geral_insts_cdp,
             )
-            item["inst_dict"]["Situação Comissão"] = sc
-            for m_idx in item["metas_indices"]:
-                metas_detail_rows[m_idx]["Situação Comissão"] = sc
-            instances_rows.append(item["inst_dict"])
+            inst_row_i[5] = sc
+            for m_idx in metas_idx_i:
+                metas_detail_rows[m_idx][5] = sc
+            instances_rows.append(inst_row_i)
 
-    df_inst = pd.DataFrame(instances_rows)
-    df_metas = pd.DataFrame(metas_detail_rows)
+    import gc
+    del raw_instances, cdp_map, seen_inst_keys, geral_completas
+    gc.collect()
+    df_inst = pd.DataFrame(instances_rows, columns=_INST_COLS)
+    del instances_rows
+    for col_cat in ("Situação Comissão", "Status CDP", "Posto/Grad. (Avaliado)", "Unidade RPM (Avaliado)", "Unidade Principal (Avaliado)", "Posto (AV1)", "Posto (AV2)"):
+        if col_cat in df_inst.columns and not df_inst.empty:
+            df_inst[col_cat] = df_inst[col_cat].astype("category")
+    gc.collect()
+    df_metas = pd.DataFrame(metas_detail_rows, columns=_META_COLS)
+    del metas_detail_rows
+    for col_cat in ("Situação Comissão", "Posto/Grad. (Avaliado)", "Unidade RPM", "Unidade Principal", "Meta"):
+        if col_cat in df_metas.columns and not df_metas.empty:
+            df_metas[col_cat] = df_metas[col_cat].astype("category")
+    del pms_instances, geral_insts_cdp
+    gc.collect()
     return df_inst, df_metas, None
+
+
+def _load_cdp_timeline_events(db_p: str, _ano: str, pm_alvo: str):
+    """Carrega os eventos detalhados (descrições) de acompanhamento apenas para 1 militar consultado na Linha do Tempo."""
+    import tempfile
+    from datetime import datetime
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    cache_dir = os.path.join(tempfile.gettempdir(), f"aadp_drive_cache_{_ano}")
+    possible_metas = [
+        os.path.join(base_dir, f"DADOS AADP {_ano}", f"Metas e acompanhamentos {_ano} Completo.csv"),
+        os.path.join(base_dir, f"DADOS AADP {_ano}", "Metas e acompanhamentos 2026 Completo.csv"),
+        os.path.join(cache_dir, f"Metas e acompanhamentos {_ano} Completo.csv"),
+        os.path.join(cache_dir, "Metas e acompanhamentos 2026 Completo.csv"),
+        os.path.join(db_p or "", f"Metas e acompanhamentos {_ano} Completo.csv"),
+        os.path.join(db_p or "", "Metas e acompanhamentos 2026 Completo.csv"),
+    ]
+    metas_path = next((p for p in possible_metas if p and os.path.exists(p) and os.path.getsize(p) > 0), None)
+    if not metas_path:
+        return {}
+
+    def _np(val):
+        if not val or str(val).strip() in ("", "-", "nan", "none", "None", "<NA>"):
+            return ""
+        try:
+            return str(int(float(str(val).strip())))
+        except Exception:
+            s = str(val).strip().lstrip("0")
+            return s if s else "0"
+
+    def _pd(d_str):
+        if not d_str or str(d_str).strip() in ("", "-", "nan", "none", "None", "<NA>"):
+            return None
+        for fmt in ("%d-%m-%Y", "%d/%m/%Y", "%Y-%m-%d"):
+            try:
+                return datetime.strptime(str(d_str).strip(), fmt).date()
+            except Exception:
+                pass
+        return None
+
+    meta_offsets = [
+        (1, 24, 20), (2, 90, 20), (3, 156, 20), (4, 222, 20),
+        (5, 288, 20), (6, 354, 20), (7, 420, 20), (8, 486, 20),
+        (9, 552, 17), (10, 609, 9), (11, 642, 9), (12, 675, 9)
+    ]
+    pm_alvo_n = _np(pm_alvo)
+    ev_map = {}
+    with open(metas_path, "r", encoding="cp1252", errors="replace") as f_m:
+        r_m = csv.reader(f_m, delimiter=";")
+        next(r_m, [])
+        for r in r_m:
+            if not r or len(r) < 24 or _np(r[0]) != pm_alvo_n:
+                continue
+            pm_av1 = _np(r[8])
+            r_len = len(r)
+            for m_num, start_idx, max_acomps in meta_offsets:
+                if start_idx + 5 >= r_len:
+                    continue
+                d_meta = _pd(r[start_idx + 2])
+                if not d_meta:
+                    continue
+                key = (pm_av1, f"Meta {m_num}", d_meta.strftime("%d/%m/%Y"))
+                if key in ev_map:
+                    continue
+                ac_list = []
+                for k in range(1, max_acomps + 1):
+                    idx_autor = start_idx + 6 + 3 * (k - 1)
+                    idx_data = idx_autor + 2
+                    if idx_data >= r_len:
+                        break
+                    if _np(r[idx_autor]) == pm_av1:
+                        dk = _pd(r[idx_data])
+                        if dk:
+                            ac_list.append((dk, r[idx_autor + 1].strip()))
+                ac_list.sort(key=lambda x: x[0])
+                prev_d = d_meta
+                evs = []
+                for num_ac_idx, (d_acomp, desc_ac) in enumerate(ac_list, start=1):
+                    diff = (d_acomp - prev_d).days
+                    evs.append({
+                        "num": num_ac_idx,
+                        "data_str": d_acomp.strftime("%d/%m/%Y"),
+                        "data_iso": d_acomp.strftime("%Y-%m-%d"),
+                        "dias": diff,
+                        "desc": desc_ac
+                    })
+                    prev_d = d_acomp
+                ev_map[key] = evs
+    return ev_map
 
 
 if active_page == "Controle do CDP" and sidebar_active_role.upper() in ("ADMINISTRADOR", "GESTOR", "P1", "SADM"):
@@ -12457,6 +12508,8 @@ if active_page == "Controle do CDP" and sidebar_active_role.upper() in ("ADMINIS
                     ciclo_fim_iso = f"{_active_y}-06-30"
                     ciclo_fim_str = f"30/06/{_active_y}"
 
+                    _cdp_evs_map = _load_cdp_timeline_events(db_p, _active_y, sel_pm_busca)
+
                     if n_render == 1:
                         # Gráfico individual detalhado com degraus verticais
                         m_row = metas_to_render.iloc[0]
@@ -12468,7 +12521,7 @@ if active_page == "Controle do CDP" and sidebar_active_role.upper() in ("ADMINIS
                             except Exception:
                                 d_meta_iso = None
 
-                        acomps_evs = m_row.get("Acomps Eventos", [])
+                        acomps_evs = _cdp_evs_map.get((str(m_row.get("nrPM (AV1)", "")), str(m_row.get("Meta", "")), str(m_row.get("Data Cadastro Meta", ""))), [])
                         max_acomp_num = max([ev["num"] for ev in acomps_evs], default=0)
                         n_steps = max(3, max_acomp_num)
 
@@ -12603,7 +12656,7 @@ if active_page == "Controle do CDP" and sidebar_active_role.upper() in ("ADMINIS
                                 except Exception:
                                     d_meta_iso = None
 
-                            acomps_evs = m_row.get("Acomps Eventos", [])
+                            acomps_evs = _cdp_evs_map.get((str(m_row.get("nrPM (AV1)", "")), str(m_row.get("Meta", "")), str(m_row.get("Data Cadastro Meta", ""))), [])
                             max_acomp_num = max([ev["num"] for ev in acomps_evs], default=0)
                             n_steps = max(3, max_acomp_num)
 
