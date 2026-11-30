@@ -4350,6 +4350,15 @@ def _parse_csv(av_f: str, si_f: str) -> pd.DataFrame:
 # todos os dados já carregados. Reconduzidos usam a mesma base "DADOS AADP 2026".
 # ══════════════════════════════════════════════════════════════════════════════
 QUADROS_RECOND = ("QOR", "QPR")
+SITS_RECOND = (
+    "OF. QOR RECONDUZIDO", "OFICIAL QOR DESIGNAD",
+    "PRACA QPR RECONDUZID", "PRACA QPR DESIGNADO", "REF.LIM.IDAD.QOR/QPR",
+)
+SITS_NAO_ATIVA = SITS_RECOND + (
+    "RES. TEMPO SERVICO", "RESER.NAO REMUNERADA", "RES.TEMPO EFET.SERV.",
+    "REFORMA INCAP.FISICA", "REFORMA P/ INVALIDEZ", "EXCLUIDO",
+    "MATRICULADO EM CURSO", "JUIZ/TJM",
+)
 
 
 def grupo_ativo():
@@ -4380,8 +4389,8 @@ def _pm_key(v):
 
 
 @st.cache_data(show_spinner=False)
-def _load_recond_pm_set(av_f: str, si_f: str, _sig=None):
-    """PMs de quadro QOR/QPR: avaliacoes.csv (coluna G) e SIGEF.csv (coluna O)."""
+def _load_recond_pm_set(av_f: str, si_f: str, ge_f: str = "", _sig=None):
+    """PMs de quadro QOR/QPR em avaliacoes.csv (col G), SIGEF.csv (col O) e geral.csv (col Quadro Atual)."""
     pms = set()
     for path, col in ((av_f, 6), (si_f, 14)):
         if not path or not os.path.exists(path):
@@ -4397,37 +4406,73 @@ def _load_recond_pm_set(av_f: str, si_f: str, _sig=None):
                             pms.add(k)
         except Exception:
             continue
+    if ge_f and os.path.exists(ge_f):
+        try:
+            with open(ge_f, encoding="cp1252", errors="ignore") as f:
+                rd = csv.reader(f, delimiter=";")
+                hdr = next(rd, [])
+                ix_pm = next((i for i, c in enumerate(hdr) if "nrpm (avaliado)" in str(c).lower()), 1)
+                ix_q = next((i for i, c in enumerate(hdr) if "quadro atual (avaliado)" in str(c).lower()), 10)
+                for row in rd:
+                    if len(row) > max(ix_pm, ix_q) and row[ix_q].strip().upper() in QUADROS_RECOND:
+                        k = _pm_key(row[ix_pm])
+                        if k:
+                            pms.add(k)
+        except Exception:
+            pass
     return frozenset(pms)
 
 
 def get_recond_pms():
-    """Conjunto de PMs reconduzidos (QOR/QPR) da base do ano selecionado (local ou Google Drive)."""
+    """Conjunto de PMs reconduzidos (QOR/QPR) da base do ano selecionado (cache do Drive ou pasta local)."""
     y = str(st.session_state.get("selected_year") or "2026")
+    cfg = load_config()
     ycfg = get_active_year_config(y, cfg)
-    if ycfg.get("drive_av_id") and ycfg.get("drive_si_id"):
-        base = os.path.join(tempfile.gettempdir(), f"aadp_drive_cache_{y}")
-    else:
-        base = ycfg.get("db_path") or str(DADOS_DIR)
-    av_f = os.path.join(base, "avaliacoes.csv")
-    si_f = os.path.join(base, "SIGEF.csv")
-    sig = tuple(os.path.getmtime(p) if os.path.exists(p) else 0 for p in (av_f, si_f))
-    return _load_recond_pm_set(av_f, si_f, sig)
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    cache_base = os.path.join(tempfile.gettempdir(), f"aadp_drive_cache_{y}")
+    local_base = ycfg.get("db_path") or os.path.join(base_dir, f"DADOS AADP {y}")
+
+    def _pick(fn):
+        for b in (cache_base, local_base, os.path.join(base_dir, f"DADOS AADP {y}")):
+            p = os.path.join(b, fn)
+            if os.path.exists(p) and os.path.getsize(p) > 0:
+                return p
+        return ""
+
+    av_f = _pick("avaliacoes.csv")
+    si_f = _pick("SIGEF.csv")
+    ge_f = _pick("geral.csv")
+    sig = tuple(os.path.getmtime(p) if p and os.path.exists(p) else 0 for p in (av_f, si_f, ge_f))
+    return _load_recond_pm_set(av_f, si_f, ge_f, sig)
 
 
 def filtrar_grupo(df, pm_col, tipo_col=None):
     """Aplica o grupo escolhido ao DataFrame.
-    RECONDUZIDO → somente PMs de quadro QOR/QPR.
-    ATIVA       → exclui reconduzidos (e, se informado, mantém só Tipo AADP == 'Ativa')."""
+    RECONDUZIDO → somente PMs de quadro QOR/QPR (ou situação de reconduzido).
+    ATIVA       → exclui todos os reconduzidos (por PM, Quadro e Sit. Funcional) e inativos/reserva."""
     if not isinstance(df, pd.DataFrame) or df.empty or pm_col not in df.columns:
         return df
     rec = get_recond_pms()
     is_rec = df[pm_col].map(_pm_key).isin(rec)
+
+    for qcol in ("Quadro Atual (Avaliado)", "QUADRO", "Quadro"):
+        if qcol in df.columns:
+            is_rec = is_rec | df[qcol].astype(str).str.strip().str.upper().isin(QUADROS_RECOND)
+
+    sit_col = next((c for c in ("Sit. Funcional", "SIT. FUNCIONAL") if c in df.columns), None)
+    if sit_col:
+        sit_up = df[sit_col].astype(str).str.strip().str.upper()
+        is_rec = is_rec | sit_up.isin(SITS_RECOND)
+
     if grupo_ativo() == "RECONDUZIDO":
         return df[is_rec]
-    out = df[~is_rec]
-    if tipo_col and tipo_col in out.columns:
-        out = out[out[tipo_col] == "Ativa"]
-    return out
+
+    mask_ativa = ~is_rec
+    if sit_col:
+        mask_ativa = mask_ativa & (~sit_up.isin(SITS_NAO_ATIVA))
+    if tipo_col and tipo_col in df.columns:
+        mask_ativa = mask_ativa & (df[tipo_col] == "Ativa")
+    return df[mask_ativa]
 
 
 @st.cache_resource(ttl=3600, show_spinner="⏳ Carregando e processando dados...")
@@ -11822,6 +11867,8 @@ def load_controle_cdp_data(_db_path: str = "", _drive_metas_id: str = "", _drive
                             "rpm_aval": row[7].strip() if len(row) > 7 else "-",
                             "unid_aval": row[8].strip() if len(row) > 8 else "-",
                             "local_aval": row[ix_loc].strip() if ix_loc < len(row) else "",
+                            "quadro_aval": row[10].strip() if len(row) > 10 else "",
+                            "sit_aval": row[11].strip() if len(row) > 11 else "",
                             "pm_av1": av1_g,
                             "nome_av1": row[ix_av1 + 1].strip() if ix_av1 + 1 < len(row) else "-",
                             "posto_av1": row[ix_av1 + 2].strip() if ix_av1 + 2 < len(row) else "-",
@@ -11855,6 +11902,7 @@ def load_controle_cdp_data(_db_path: str = "", _drive_metas_id: str = "", _drive
                 inst_entry = (
                     (
                         r[1].strip(), r[2].strip(), r[3].strip(), r[4].strip(), r[5].strip(),
+                        r[6].strip(), r[7].strip(),
                         r[9].strip(), r[10].strip(), r[12].strip(),
                         r[17].strip(), r[18].strip(), r[20].strip(),
                     ),
@@ -11912,11 +11960,13 @@ def load_controle_cdp_data(_db_path: str = "", _drive_metas_id: str = "", _drive
         "Último Lançamento", "Dias desde Último Lançamento",
         "nrPM (AV1)", "Nome (AV1)", "Posto (AV1)", "Unidade Principal (AV1)",
         "nrPM (AV2)", "Nome (AV2)", "Posto (AV2)", "Unidade Principal (AV2)",
+        "Quadro", "Sit. Funcional",
     ]
 
     while raw_instances:
         (pm_aval, pm_av1, pm_av2), (row_info_i, metas_map) = raw_instances.popitem()
         (nome_aval, posto_aval, rpm_aval, unid_aval, local_aval,
+         quadro_aval, sit_aval,
          nome_av1, posto_av1, unid_av1,
          nome_av2, posto_av2, unid_av2) = row_info_i
         metas_dates = []
@@ -12006,6 +12056,7 @@ def load_controle_cdp_data(_db_path: str = "", _drive_metas_id: str = "", _drive
             last_dt_str, dias_desde_ultimo,
             pm_av1, nome_av1, posto_av1, unid_av1,
             pm_av2, nome_av2, posto_av2, unid_av2,
+            quadro_aval, sit_aval,
         ]
 
         if pm_aval not in pms_instances:
@@ -12032,6 +12083,7 @@ def load_controle_cdp_data(_db_path: str = "", _drive_metas_id: str = "", _drive
                 "Comissão Atual", "CDP NÃO Cadastrado", "-", 0, "-", 0, 0, "-", "-", "-",
                 pm_av1, comp["nome_av1"], comp["posto_av1"], comp["unid_av1"],
                 pm_av2, comp["nome_av2"], comp["posto_av2"], comp["unid_av2"],
+                comp.get("quadro_aval", ""), comp.get("sit_aval", ""),
             ]
             if pm_aval not in pms_instances:
                 pms_instances[pm_aval] = []
@@ -12064,7 +12116,7 @@ def load_controle_cdp_data(_db_path: str = "", _drive_metas_id: str = "", _drive
     gc.collect()
     df_inst = pd.DataFrame(instances_rows, columns=_INST_COLS)
     del instances_rows
-    for col_cat in ("Situação Comissão", "Status CDP", "Posto/Grad. (Avaliado)", "Unidade RPM (Avaliado)", "Unidade Principal (Avaliado)", "Posto (AV1)", "Posto (AV2)"):
+    for col_cat in ("Situação Comissão", "Status CDP", "Posto/Grad. (Avaliado)", "Unidade RPM (Avaliado)", "Unidade Principal (Avaliado)", "Posto (AV1)", "Posto (AV2)", "Quadro", "Sit. Funcional"):
         if col_cat in df_inst.columns and not df_inst.empty:
             df_inst[col_cat] = df_inst[col_cat].astype("category")
     gc.collect()
@@ -12185,7 +12237,11 @@ if active_page == "Controle do CDP" and sidebar_active_role.upper() in ("ADMINIS
     df_inst, df_metas, err_cdp = load_controle_cdp_data(db_p, d_metas_id, d_geral_id, d_si_id, _ano=_active_y)
     if not err_cdp:
         df_inst = filtrar_grupo(df_inst, "nrPM (Avaliado)")
-        df_metas = filtrar_grupo(df_metas, "nrPM (Avaliado)")
+        if not df_inst.empty:
+            _allowed_cdp_pms = set(df_inst["nrPM (Avaliado)"].astype(str))
+            df_metas = df_metas[df_metas["nrPM (Avaliado)"].astype(str).isin(_allowed_cdp_pms)].copy()
+        else:
+            df_metas = df_metas.iloc[0:0]
 
     if err_cdp:
         st.error(f"❌ {err_cdp}")
