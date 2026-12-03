@@ -11948,37 +11948,97 @@ def load_controle_cdp_data(_db_path: str = "", _drive_metas_id: str = "", _drive
                             "posto_av1": row[ix_av1 + 2].strip() if ix_av1 + 2 < len(row) else "-",
                             "unid_av1": row[ix_av1 + 4].strip() if ix_av1 + 4 < len(row) else "-",
                             "pm_av2": av2_g,
-                            "nome_av2": row[38].strip() if len(row) > 38 else "-",
-                            "posto_av2": row[39].strip() if len(row) > 39 else "-",
-                            "unid_av2": row[41].strip() if len(row) > 41 else "-",
+                            "nome_av2": row[ix_av2 + 1].strip() if ix_av2 + 1 < len(row) else "-",
+                            "posto_av2": row[ix_av2 + 2].strip() if ix_av2 + 2 < len(row) else "-",
+                            "unid_av2": row[ix_av2 + 4].strip() if ix_av2 + 4 < len(row) else "-",
                         })
 
-    meta_offsets = [
-        (1, 24, 20), (2, 90, 20), (3, 156, 20), (4, 222, 20),
-        (5, 288, 20), (6, 354, 20), (7, 420, 20), (8, 486, 20),
-        (9, 552, 17), (10, 609, 9), (11, 642, 9), (12, 675, 9)
-    ]
+    def _open_csv_text(path_f):
+        with open(path_f, "rb") as fb:
+            head_b = fb.read(4096)
+        if head_b.startswith(b"\xef\xbb\xbf"):
+            enc = "utf-8-sig"
+        else:
+            try:
+                head_b.decode("utf-8")
+                enc = "utf-8"
+            except UnicodeDecodeError:
+                enc = "cp1252"
+        return open(path_f, "r", encoding=enc, errors="replace")
 
-    # Processamento em streaming (linha por linha) para evitar manter todas as 734 colunas x 127k linhas em RAM
+    def _parse_metas_layout(header_m):
+        def _hm_idx(pats, default_i):
+            for pat in pats:
+                pl = pat.lower()
+                for idx_c, col_n in enumerate(header_m):
+                    if pl in str(col_n).lower():
+                        return idx_c
+            return default_i
+
+        ix_pm_m = _hm_idx(["nrpm (avaliado)"], 0)
+        ix_nm_m = _hm_idx(["nome completo (avaliado)"], 1)
+        ix_po_m = _hm_idx(["gradua", "posto"], 2)
+        ix_rp_m = _hm_idx(["unidade rpm (avaliado)"], 3)
+        ix_un_m = _hm_idx(["unidade principal (avaliado)"], 4)
+        ix_lo_m = _hm_idx(["local/unidade (avaliado)"], 5)
+        ix_qu_m = _hm_idx(["quadro atual (avaliado)"], 6)
+        ix_si_m = _hm_idx(["funcional atual (avaliado)"], 7)
+        ix_a1_m = _hm_idx(["nrpm (avaliador1)", "nrpm (avaliador 1)"], 26 if len(header_m) > 50 else 8)
+        ix_a2_m = _hm_idx(["nrpm (avaliador2)", "nrpm (avaliador 2)"], 34 if len(header_m) > 50 else 16)
+
+        meta_starts = []
+        for idx_c, col_n in enumerate(header_m):
+            m_re = re.match(r"^\s*descri[cç][aã]o\s+meta\s+(\d+)\s*$", str(col_n), re.IGNORECASE)
+            if m_re:
+                meta_starts.append((int(m_re.group(1)), max(0, idx_c - 1)))
+        offsets = []
+        for pos, (m_num, st_i) in enumerate(meta_starts):
+            nxt_i = meta_starts[pos + 1][1] if pos + 1 < len(meta_starts) else len(header_m)
+            max_ac = max(0, (nxt_i - st_i - 6) // 3)
+            offsets.append((m_num, st_i, max_ac))
+        if not offsets:
+            offsets = [
+                (1, 24, 20), (2, 90, 20), (3, 156, 20), (4, 222, 20),
+                (5, 288, 20), (6, 354, 20), (7, 420, 20), (8, 486, 20),
+                (9, 552, 17), (10, 609, 9), (11, 642, 9), (12, 675, 9),
+            ]
+        return {
+            "pm": ix_pm_m, "nome": ix_nm_m, "posto": ix_po_m, "rpm": ix_rp_m,
+            "unid": ix_un_m, "local": ix_lo_m, "quadro": ix_qu_m, "sit": ix_si_m,
+            "av1": ix_a1_m, "av2": ix_a2_m, "offsets": offsets,
+        }
+
+    # Processamento em streaming (linha por linha) para evitar manter todas as colunas x todas as linhas em RAM
     raw_instances = {}
-    with open(metas_path, "r", encoding="cp1252", errors="replace") as f_m:
+    with _open_csv_text(metas_path) as f_m:
         r_m = csv.reader(f_m, delimiter=";")
-        next(r_m, [])
+        hdr_m = next(r_m, [])
+        m_lay = _parse_metas_layout(hdr_m)
+        ix_pm_m, ix_nm_m, ix_po_m = m_lay["pm"], m_lay["nome"], m_lay["posto"]
+        ix_rp_m, ix_un_m, ix_lo_m = m_lay["rpm"], m_lay["unid"], m_lay["local"]
+        ix_qu_m, ix_si_m = m_lay["quadro"], m_lay["sit"]
+        ix_a1_m, ix_a2_m = m_lay["av1"], m_lay["av2"]
+        meta_offsets = m_lay["offsets"]
+        min_cols = max(ix_pm_m, ix_a1_m, ix_a2_m) + 1
         for r in r_m:
-            if not r or len(r) < 24:
+            if not r or len(r) < min_cols:
                 continue
-            pm_aval = _norm_pm(r[0])
-            pm_av1 = _norm_pm(r[8])
-            pm_av2 = _norm_pm(r[16])
+            pm_aval = _norm_pm(r[ix_pm_m])
+            if not pm_aval:
+                continue
+            pm_av1 = _norm_pm(r[ix_a1_m])
+            pm_av2 = _norm_pm(r[ix_a2_m])
             inst_key = (pm_aval, pm_av1, pm_av2)
             inst_entry = raw_instances.get(inst_key)
             if inst_entry is None:
+                def _rg(idx_g, default_v="-"):
+                    return r[idx_g].strip() if 0 <= idx_g < len(r) else default_v
                 inst_entry = (
                     (
-                        r[1].strip(), r[2].strip(), r[3].strip(), r[4].strip(), r[5].strip(),
-                        r[6].strip(), r[7].strip(),
-                        r[9].strip(), r[10].strip(), r[12].strip(),
-                        r[17].strip(), r[18].strip(), r[20].strip(),
+                        _rg(ix_nm_m), _rg(ix_po_m), _rg(ix_rp_m), _rg(ix_un_m), _rg(ix_lo_m, ""),
+                        _rg(ix_qu_m, ""), _rg(ix_si_m, ""),
+                        _rg(ix_a1_m + 1), _rg(ix_a1_m + 2), _rg(ix_a1_m + 4),
+                        _rg(ix_a2_m + 1), _rg(ix_a2_m + 2), _rg(ix_a2_m + 4),
                     ),
                     {},
                 )
@@ -12144,7 +12204,7 @@ def load_controle_cdp_data(_db_path: str = "", _drive_metas_id: str = "", _drive
             inst_metas_indices,
         ))
 
-    # Injetar comissões completas que estão SEM CDP
+    # Injetar comissões completas de geral.csv não presentes em Metas
     for comp in geral_completas:
         pm_aval = comp["pm_aval"]
         pm_av1 = comp["pm_av1"]
@@ -12152,16 +12212,26 @@ def load_controle_cdp_data(_db_path: str = "", _drive_metas_id: str = "", _drive
         inst_key = (pm_aval, pm_av1, pm_av2)
         if inst_key not in seen_inst_keys:
             seen_inst_keys.add(inst_key)
+            dt_c = cdp_map.get(inst_key)
+            if dt_c:
+                status_c = "CDP Cadastrado"
+                dt_c_str = dt_c.strftime("%d/%m/%Y")
+                last_c_str = dt_c_str
+                dias_c = max(0, (data_atual - dt_c).days)
+            else:
+                status_c = "CDP NÃO Cadastrado"
+                dt_c_str = "-"
+                last_c_str = "-"
+                dias_c = "-"
             inst_row = [
                 pm_aval, comp["nome_aval"], comp["posto_aval"], comp["rpm_aval"], comp["unid_aval"],
-                "Comissão Atual", "CDP NÃO Cadastrado", "-", 0, "-", 0, 0, "-", "-", "-",
+                "Comissão Atual", status_c, dt_c_str, 0, "-", 0, 0, "-", last_c_str, dias_c,
                 pm_av1, comp["nome_av1"], comp["posto_av1"], comp["unid_av1"],
                 pm_av2, comp["nome_av2"], comp["posto_av2"], comp["unid_av2"],
                 comp.get("quadro_aval", ""), comp.get("sit_aval", ""),
             ]
             if pm_aval not in pms_instances:
                 pms_instances[pm_aval] = []
-            dt_c = cdp_map.get(inst_key)
             pms_instances[pm_aval].append((
                 inst_key,
                 comp.get("local_aval", ""),
@@ -12174,6 +12244,11 @@ def load_controle_cdp_data(_db_path: str = "", _drive_metas_id: str = "", _drive
     instances_rows = []
     while pms_instances:
         pm_aval, inst_list = pms_instances.popitem()
+        if any(item[0][1] or item[0][2] for item in inst_list):
+            inst_list = [
+                item for item in inst_list
+                if item[0][1] or item[0][2] or item[4][8] > 0
+            ]
         inst_list.sort(key=lambda x: x[3], reverse=True)
         for inst_key_i, loc_i, dt_cdp_i, _ref_i, inst_row_i, metas_idx_i in inst_list:
             _, av1_i, av2_i = inst_key_i
@@ -12241,20 +12316,36 @@ def _load_cdp_timeline_events(db_p: str, _ano: str, pm_alvo: str):
                 pass
         return None
 
-    meta_offsets = [
-        (1, 24, 20), (2, 90, 20), (3, 156, 20), (4, 222, 20),
-        (5, 288, 20), (6, 354, 20), (7, 420, 20), (8, 486, 20),
-        (9, 552, 17), (10, 609, 9), (11, 642, 9), (12, 675, 9)
-    ]
     pm_alvo_n = _np(pm_alvo)
     ev_map = {}
-    with open(metas_path, "r", encoding="cp1252", errors="replace") as f_m:
+    with open(metas_path, "rb") as _fb:
+        _hb = _fb.read(4096)
+    _enc_m = "utf-8-sig" if _hb.startswith(b"\xef\xbb\xbf") else "cp1252"
+    with open(metas_path, "r", encoding=_enc_m, errors="replace") as f_m:
         r_m = csv.reader(f_m, delimiter=";")
-        next(r_m, [])
+        hdr_m = next(r_m, [])
+        ix_pm_m = next((i for i, c in enumerate(hdr_m) if "nrpm (avaliado)" in str(c).lower()), 0)
+        ix_a1_m = next(
+            (i for i, c in enumerate(hdr_m) if "nrpm (avaliador1)" in str(c).lower() or "nrpm (avaliador 1)" in str(c).lower()),
+            26 if len(hdr_m) > 50 else 8,
+        )
+        m_starts = []
+        for i, c in enumerate(hdr_m):
+            mm = re.match(r"^\s*descri[cç][aã]o\s+meta\s+(\d+)\s*$", str(c), re.IGNORECASE)
+            if mm:
+                m_starts.append((int(mm.group(1)), max(0, i - 1)))
+        meta_offsets = [
+            (mn, si, max(0, ((m_starts[p + 1][1] if p + 1 < len(m_starts) else len(hdr_m)) - si - 6) // 3))
+            for p, (mn, si) in enumerate(m_starts)
+        ] or [
+            (1, 24, 20), (2, 90, 20), (3, 156, 20), (4, 222, 20),
+            (5, 288, 20), (6, 354, 20), (7, 420, 20), (8, 486, 20),
+            (9, 552, 17), (10, 609, 9), (11, 642, 9), (12, 675, 9),
+        ]
         for r in r_m:
-            if not r or len(r) < 24 or _np(r[0]) != pm_alvo_n:
+            if not r or len(r) <= max(ix_pm_m, ix_a1_m) or _np(r[ix_pm_m]) != pm_alvo_n:
                 continue
-            pm_av1 = _np(r[8])
+            pm_av1 = _np(r[ix_a1_m])
             r_len = len(r)
             for m_num, start_idx, max_acomps in meta_offsets:
                 if start_idx + 5 >= r_len:
