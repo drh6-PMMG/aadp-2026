@@ -4532,7 +4532,7 @@ def filtrar_grupo(df, pm_col, tipo_col=None):
         if qcol in df.columns:
             is_rec = is_rec | df[qcol].astype(str).str.strip().str.upper().isin(QUADROS_RECOND)
 
-    sit_col = next((c for c in ("Sit. Funcional", "SIT. FUNCIONAL", "Situação Funcional Atual (Avaliado)") if c in df.columns), None)
+    sit_col = next((c for c in ("Sit. Funcional", "SIT. FUNCIONAL", "Situação Funcional Atual (Avaliado)", "Situação Funcional", "SITUACAO FUNCIONAL") if c in df.columns), None)
     if sit_col:
         sit_up = df[sit_col].astype(str).str.strip().str.upper()
         is_rec = is_rec | sit_up.isin(SITS_RECOND)
@@ -11917,6 +11917,8 @@ def load_controle_cdp_data(_db_path: str = "", _drive_metas_id: str = "", _drive
             ix_pm = _ge_idx("nrPM (Avaliado)", 1)
             ix_dt_cdp = _ge_idx("Data do CDP", 5)
             ix_loc = _ge_idx("Local/Unidade (Avaliado)", 9)
+            ix_quadro_g = _ge_idx("Quadro Atual (Avaliado)", 10)
+            ix_sit_g = _ge_idx("Funcional Atual (Avaliado)", 11)
             ix_av1 = _ge_idx("nrPM (Avaliador 1)", 28)
             ix_av2 = _ge_idx("nrPM (Avaliador 2)", 37)
             ix_hom = _ge_idx("nrPM (Homologador)", 62)
@@ -11946,8 +11948,8 @@ def load_controle_cdp_data(_db_path: str = "", _drive_metas_id: str = "", _drive
                                 row[7].strip() if len(row) > 7 else "-",
                                 row[8].strip() if len(row) > 8 else "-",
                                 row[ix_loc].strip() if ix_loc < len(row) else "",
-                                row[10].strip() if len(row) > 10 else "",
-                                row[11].strip() if len(row) > 11 else "",
+                                row[ix_quadro_g].strip() if ix_quadro_g < len(row) else "",
+                                row[ix_sit_g].strip() if ix_sit_g < len(row) else "",
                                 row[ix_av1 + 1].strip() if ix_av1 + 1 < len(row) else "-",
                                 row[ix_av1 + 2].strip() if ix_av1 + 2 < len(row) else "-",
                                 row[ix_av1 + 4].strip() if ix_av1 + 4 < len(row) else "-",
