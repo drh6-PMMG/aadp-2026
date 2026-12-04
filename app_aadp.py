@@ -1296,9 +1296,15 @@ def get_sidebar_pinned() -> bool:
 
 
 def _apply_plotly_theme(fig):
-    """Ajusta automaticamente cores de textos, eixos e grades dos gráficos Plotly para o tema ativo."""
+    """Ajusta automaticamente cores de textos, eixos e fundos dos gráficos Plotly para o tema ativo (inclusive na exportação PNG)."""
     try:
-        if get_active_theme() != "light" or fig is None:
+        if fig is None:
+            return fig
+        if get_active_theme() != "light":
+            fig.update_layout(
+                paper_bgcolor="#0f1116",
+                plot_bgcolor="#0f1116",
+            )
             return fig
         dark_ink = "#18202c"
         grid_col = "rgba(24, 32, 44, 0.15)"
@@ -1307,8 +1313,8 @@ def _apply_plotly_theme(fig):
             template="plotly_white",
             font=dict(color=dark_ink),
             legend=dict(font=dict(color=dark_ink)),
-            paper_bgcolor="rgba(0,0,0,0)",
-            plot_bgcolor="rgba(0,0,0,0)",
+            paper_bgcolor="#ffffff",
+            plot_bgcolor="#ffffff",
         )
         fig.update_xaxes(
             tickfont=dict(color=dark_ink),
