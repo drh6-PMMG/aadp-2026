@@ -11188,13 +11188,8 @@ def load_comissoes_tab_data(_db_path, _drive_com_id, _drive_si_id, _ano="2026"):
 
     possible_com = [
         os.path.join(base_dir, f"DADOS AADP {_ano}", "comissao.csv"),
-        os.path.join(base_dir, f"DADOS AADP {_ano}", "avaliacoes.csv"),
         os.path.join(cache_dir, "comissao.csv"),
-        os.path.join(cache_dir, "avaliacoes.csv"),
         os.path.join(_db_path or "", "comissao.csv"),
-        os.path.join(_db_path or "", "avaliacoes.csv"),
-        os.path.join(base_dir, "dados", "avaliacoes.csv"),
-        os.path.join(base_dir, "avaliacoes.csv")
     ]
     comissao_path = next((p for p in possible_com if os.path.exists(p) and os.path.getsize(p) > 0), None)
     if not comissao_path and _drive_com_id:
@@ -11205,6 +11200,15 @@ def load_comissoes_tab_data(_db_path, _drive_com_id, _drive_si_id, _ano="2026"):
                 comissao_path = com_dest
         except Exception:
             pass
+    if not comissao_path:
+        fallback_av = [
+            os.path.join(base_dir, f"DADOS AADP {_ano}", "avaliacoes.csv"),
+            os.path.join(cache_dir, "avaliacoes.csv"),
+            os.path.join(_db_path or "", "avaliacoes.csv"),
+            os.path.join(base_dir, "dados", "avaliacoes.csv"),
+            os.path.join(base_dir, "avaliacoes.csv"),
+        ]
+        comissao_path = next((p for p in fallback_av if os.path.exists(p) and os.path.getsize(p) > 0), None)
 
     try:
         _sig_cols = {"NUMERO", "POSTO/GRADUACAO", "NOME SERVIDOR", "NOME RPM", "NOME UNIDADE PRINCIPAL", "QUADRO", "SIT. FUNCIONAL"}
@@ -11230,10 +11234,11 @@ def load_comissoes_tab_data(_db_path, _drive_com_id, _drive_si_id, _ano="2026"):
 
 @st.cache_resource(ttl=3600, show_spinner=False)
 def load_cdp_status_set(_db_path, _drive_geral_id, _drive_metas_id, _ano="2026"):
-    import csv, os
+    import csv, os, re, tempfile
     base_dir = os.path.dirname(os.path.abspath(__file__)) if "__file__" in globals() else os.getcwd()
-    cache_dir = os.path.join(base_dir, ".cache_aadp", str(_ano))
+    cache_dir = os.path.join(tempfile.gettempdir(), f"aadp_drive_cache_{_ano}")
     os.makedirs(cache_dir, exist_ok=True)
+    _dt_re = re.compile(r"^\d{2}[-/]\d{2}[-/]\d{4}$")
 
     def _c_pm_clean(val):
         if not val or str(val).strip() in ("", "-", "nan", "none", "None", "<NA>"):
@@ -11293,11 +11298,13 @@ def load_cdp_status_set(_db_path, _drive_geral_id, _drive_metas_id, _ano="2026")
                         cdp_pms.add(p)
 
     if metas_path and os.path.exists(metas_path):
-        with open(metas_path, "r", encoding="cp1252", errors="replace") as f_m:
+        with open(metas_path, "r", encoding="utf-8-sig", errors="replace") as f_m:
             r_m = csv.reader(f_m, delimiter=";")
-            next(r_m, [])
+            hdr_m = next(r_m, [])
+            ix_m1_dt = next((i + 1 for i, c in enumerate(hdr_m) if "descri" in str(c).lower() and "meta 1" in str(c).lower()), 52)
             for row in r_m:
-                if len(row) > 26 and row[26].strip() not in ("", "-", "nan", "None", "<NA>"):
+                has_meta_dt = (len(row) > 26 and _dt_re.match(row[26].strip())) or (len(row) > ix_m1_dt and _dt_re.match(row[ix_m1_dt].strip()))
+                if has_meta_dt:
                     p = _c_pm_clean(row[0])
                     if p:
                         cdp_pms.add(p)
@@ -11801,7 +11808,7 @@ if active_page == "Comissões" and sidebar_active_role.upper() in ("ADMINISTRADO
 # ══════════════════════════════════════════════════════════════════════════════
 
 @st.cache_resource(ttl=3600, show_spinner="⏳ Carregando dados do Controle do CDP...")
-def load_controle_cdp_data(_db_path: str = "", _drive_metas_id: str = "", _drive_geral_id: str = "", _drive_si_id: str = "", _ano="2026"):
+def load_controle_cdp_data(_db_path: str = "", _drive_metas_id: str = "", _drive_geral_id: str = "", _drive_si_id: str = "", _ano="2026", _drive_com_id: str = ""):
     """Processa a planilha de Metas e acompanhamentos do ano cruzando com geral.csv e SIGEF.csv."""
     import tempfile
     from datetime import datetime, date
@@ -12115,6 +12122,76 @@ def load_controle_cdp_data(_db_path: str = "", _drive_metas_id: str = "", _drive
                     else:
                         outros_acomps += 1
                 metas_map[meta_key] = (prazo_ini, prazo_fim, acomps_av1, outros_acomps)
+
+    # 4. Injetar comissões completas de comissao.csv cujo CDP ainda não foi aberto (ausentes em geral.csv)
+    possible_com_cdp = [
+        os.path.join(base_dir, f"DADOS AADP {_ano}", "comissao.csv"),
+        os.path.join(cache_dir, "comissao.csv"),
+        os.path.join(_db_path or "", "comissao.csv"),
+    ]
+    com_path_cdp = next((p for p in possible_com_cdp if os.path.exists(p) and os.path.getsize(p) > 0), None)
+    if not com_path_cdp and _drive_com_id:
+        com_dest_cdp = os.path.join(cache_dir, "comissao.csv")
+        try:
+            _baixar_drive(_drive_com_id, com_dest_cdp)
+            if os.path.exists(com_dest_cdp) and os.path.getsize(com_dest_cdp) > 0:
+                com_path_cdp = com_dest_cdp
+        except Exception:
+            pass
+    if com_path_cdp and os.path.exists(com_path_cdp):
+        with open(com_path_cdp, "r", encoding="cp1252", errors="replace") as f_co:
+            r_co = csv.reader(f_co, delimiter=";")
+            hdr_co = next(r_co, [])
+            def _co_idx(pats, default_i):
+                for pat in pats:
+                    pl = pat.lower()
+                    for idx_c, col_n in enumerate(hdr_co):
+                        if pl in str(col_n).lower():
+                            return idx_c
+                return default_i
+            c_pm = _co_idx(["nrpm (avaliado)"], 0)
+            c_nm = _co_idx(["nome completo (avaliado)"], 1)
+            c_po = _co_idx(["posto/graduação (avaliado)", "posto/graduacao (avaliado)"], 2)
+            c_rp = _co_idx(["unidade rpm"], 3)
+            c_un = _co_idx(["unidade principal"], 4)
+            c_lo = _co_idx(["local/unidade"], 5)
+            c_qu = _co_idx(["quadro atual (avaliado)"], 6)
+            c_si = _co_idx(["funcional atual (avaliado)"], 7)
+            c_a1 = _co_idx(["nrpm (avaliador1)", "nrpm (avaliador 1)"], 8)
+            c_a2 = _co_idx(["nrpm (avaliador2)", "nrpm (avaliador 2)"], 16)
+            c_ho = _co_idx(["nrpm (homologador)"], 24)
+            for rc in r_co:
+                if len(rc) <= max(c_pm, c_a1, c_a2, c_ho):
+                    continue
+                pm_c = _norm_pm(rc[c_pm])
+                if not pm_c or pm_c in pm_to_keys:
+                    continue
+                av1_c = _norm_pm(rc[c_a1])
+                av2_c = _norm_pm(rc[c_a2])
+                hom_c = _norm_pm(rc[c_ho])
+                if not (av1_c and av2_c and hom_c):
+                    continue
+                ik_c = (pm_c, av1_c, av2_c)
+                if ik_c in raw_instances:
+                    continue
+                raw_instances[ik_c] = (
+                    (
+                        rc[c_nm].strip() if c_nm < len(rc) else "-",
+                        rc[c_po].strip() if c_po < len(rc) else "-",
+                        rc[c_rp].strip() if c_rp < len(rc) else "-",
+                        rc[c_un].strip() if c_un < len(rc) else "-",
+                        rc[c_lo].strip() if c_lo < len(rc) else "",
+                        rc[c_qu].strip() if c_qu < len(rc) else "",
+                        rc[c_si].strip() if c_si < len(rc) else "",
+                        rc[c_a1 + 1].strip() if c_a1 + 1 < len(rc) else "-",
+                        rc[c_a1 + 2].strip() if c_a1 + 2 < len(rc) else "-",
+                        rc[c_a1 + 4].strip() if c_a1 + 4 < len(rc) else "-",
+                        rc[c_a2 + 1].strip() if c_a2 + 1 < len(rc) else "-",
+                        rc[c_a2 + 2].strip() if c_a2 + 2 < len(rc) else "-",
+                        rc[c_a2 + 4].strip() if c_a2 + 4 < len(rc) else "-",
+                    ),
+                    {},
+                )
 
     data_atual = now_br().date()
     pms_instances = {}
@@ -12453,8 +12530,9 @@ if active_page == "Controle do CDP" and sidebar_active_role.upper() in ("ADMINIS
     d_metas_id = _y_cfg["drive_metas_id"]
     d_geral_id = _y_cfg["drive_geral_id"]
     d_si_id = _y_cfg["drive_si_id"]
+    d_com_id = _y_cfg.get("drive_com_id", "")
 
-    df_inst, df_metas, err_cdp = load_controle_cdp_data(db_p, d_metas_id, d_geral_id, d_si_id, _ano=_active_y)
+    df_inst, df_metas, err_cdp = load_controle_cdp_data(db_p, d_metas_id, d_geral_id, d_si_id, _ano=_active_y, _drive_com_id=d_com_id)
     if not err_cdp:
         df_inst = filtrar_grupo(df_inst, "nrPM (Avaliado)")
         if not df_inst.empty:
