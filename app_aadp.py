@@ -12651,7 +12651,10 @@ if active_page == "Controle do CDP" and sidebar_active_role.upper() in ("ADMINIS
         if sel_acomp == "Com Acompanhamento AV1":
             df_filtered_inst = df_filtered_inst[df_filtered_inst["Qtd Acomps AV1"] > 0]
         elif sel_acomp == "Sem Acompanhamento AV1":
-            df_filtered_inst = df_filtered_inst[df_filtered_inst["Qtd Acomps AV1"] == 0]
+            df_filtered_inst = df_filtered_inst[
+                (df_filtered_inst["Status CDP"] == "CDP Cadastrado")
+                & (df_filtered_inst["Qtd Acomps AV1"] == 0)
+            ]
 
         # Filtrar o DataFrame de Metas de acordo com os PMs filtrados
         valid_pms = set(df_filtered_inst["nrPM (Avaliado)"])
@@ -12665,34 +12668,15 @@ if active_page == "Controle do CDP" and sidebar_active_role.upper() in ("ADMINIS
         valid_intervals = [float(x) for x in df_filtered_inst["Média Dias entre Lançamentos"] if x != "-" and str(x).replace(".", "").isdigit()]
         media_geral_dias = round(sum(valid_intervals) / len(valid_intervals), 1) if valid_intervals else "-"
 
-        # Obter estatísticas de Comissões Completas COM CDP e SEM CDP
-        df_com_full = load_comissoes_completas_cdp_df(
-            _y_cfg["db_path"], _y_cfg["drive_com_id"], _y_cfg["drive_si_id"],
-            _y_cfg["drive_geral_id"], _y_cfg["drive_metas_id"], _ano=_active_y
+        # Estatísticas de Comissões Completas COM CDP e SEM CDP diretamente do escopo filtrado de Controle do CDP
+        com_compl_com_cdp = int((df_filtered_inst["Status CDP"] == "CDP Cadastrado").sum())
+        com_compl_sem_cdp = int((df_filtered_inst["Status CDP"] == "CDP NÃO Cadastrado").sum())
+        total_c_compl = com_compl_com_cdp + com_compl_sem_cdp
+        pct_compl_com_cdp = (com_compl_com_cdp / total_c_compl * 100) if total_c_compl > 0 else 0.0
+        pct_compl_sem_cdp = (com_compl_sem_cdp / total_c_compl * 100) if total_c_compl > 0 else 0.0
+        sem_acomp_av1_count = int(
+            ((df_filtered_inst["Status CDP"] == "CDP Cadastrado") & (df_filtered_inst["Qtd Acomps AV1"] == 0)).sum()
         )
-        if not df_com_full.empty:
-            df_c_scope = filtrar_grupo(df_com_full, "NUMERO_CLEAN", "Tipo AADP").copy()
-            if _role_cdp == "P1" and active_rpm:
-                df_c_scope = df_c_scope[df_c_scope["RPM Final"].astype(str).str.upper() == str(active_rpm).upper()]
-            elif _role_cdp == "SADM" and active_unit:
-                df_c_scope = df_c_scope[df_c_scope["Unidade Principal Final"].astype(str).str.upper() == str(active_unit).upper()]
-            elif sel_rpm != "Todas":
-                df_c_scope = df_c_scope[df_c_scope["RPM Final"].astype(str).str.upper() == str(sel_rpm).upper()]
-            if sel_unid != "Todas" and _role_cdp != "SADM":
-                df_c_scope = df_c_scope[df_c_scope["Unidade Principal Final"].astype(str).str.upper() == str(sel_unid).upper()]
-
-            mask_c_compl = df_c_scope["Status da Comissão"].str.upper().str.startswith("COMPLETA")
-            total_c_compl = mask_c_compl.sum()
-            com_compl_com_cdp = (mask_c_compl & (df_c_scope["Status CDP"] == "CDP Cadastrado")).sum()
-            com_compl_sem_cdp = (mask_c_compl & (df_c_scope["Status CDP"] == "Sem CDP")).sum()
-            pct_compl_com_cdp = (com_compl_com_cdp / total_c_compl * 100) if total_c_compl > 0 else 0
-            pct_compl_sem_cdp = (com_compl_sem_cdp / total_c_compl * 100) if total_c_compl > 0 else 0
-        else:
-            total_c_compl = 0
-            com_compl_com_cdp = 0
-            com_compl_sem_cdp = 0
-            pct_compl_com_cdp = 0
-            pct_compl_sem_cdp = 0
 
         c_m1, c_m2, c_m3, c_m4, c_m5, c_m6, c_m7 = st.columns(7)
         c_m1.metric("📋 Instâncias", fmt_num(total_inst))
@@ -12701,7 +12685,7 @@ if active_page == "Controle do CDP" and sidebar_active_role.upper() in ("ADMINIS
         c_m4.metric("🎯 Metas Pactuadas", fmt_num(total_metas_count))
         c_m5.metric("👥 Acomps AV1", fmt_num(total_acomps_av1_count))
         c_m6.metric("⏱️ Média Intervalo", f"{media_geral_dias} dias" if media_geral_dias != "-" else "-")
-        c_m7.metric("⚠️ Sem Acomp. AV1", fmt_num((df_filtered_inst["Qtd Acomps AV1"] == 0).sum()))
+        c_m7.metric("⚠️ Sem Acomp. AV1", fmt_num(sem_acomp_av1_count))
 
         st.markdown("---")
 
