@@ -5528,10 +5528,10 @@ if not st.session_state.get("selected_year"):
         with col_opts:
             if st.button("Militares ATIVA — Ano avaliativo 2026", use_container_width=True, type="primary", key="btn_ano_2026"):
                 _escolher_ciclo("2026", "ATIVA")
-            if st.button("Militares ATIVA — Ano avaliativo 2027", use_container_width=True, type="primary", key="btn_ano_2027"):
-                _escolher_ciclo("2027", "ATIVA")
             if st.button("Militares RECONDUZIDO — Ano avaliativo 2026", use_container_width=True, type="primary", key="btn_ano_2026_recond"):
                 _escolher_ciclo("2026", "RECONDUZIDO")
+            if st.button("Militares ATIVA — Ano avaliativo 2027", use_container_width=True, type="primary", key="btn_ano_2027"):
+                _escolher_ciclo("2027", "ATIVA")
 
         st.markdown("---")
         if st.button("🚪 Sair / Logoff", use_container_width=True, key="btn_logoff_year_select"):
@@ -6130,11 +6130,47 @@ if st.session_state.get("active_page", "Análise Gráfica") == "Análise Gráfic
             str(active_unit),
             int(n_total),
         )
+        _show_clap_burst = False
         if st.session_state.get("_cel_100_shown") != _cel_sig:
-            st.balloons()
+            _show_clap_burst = True
             st.session_state["_cel_100_shown"] = _cel_sig
-        st.markdown("""
+        _clap_html = ""
+        if _show_clap_burst:
+            _clap_emojis = ["👏", "👏", "👏", "🏆", "👏", "✨", "👏", "🌟", "👏", "👏", "👏", "🏆", "👏", "✨", "👏", "👏"]
+            _clap_spans = []
+            for _ci, _ce in enumerate(_clap_emojis):
+                _left = 4 + (_ci * 6) % 92
+                _delay = (_ci % 6) * 0.22
+                _dur = 2.8 + (_ci % 4) * 0.45
+                _size = 1.8 + (_ci % 3) * 0.45
+                _clap_spans.append(
+                    f'<span class="aadp-clap-item" style="left:{_left}%;animation-delay:{_delay:.2f}s;animation-duration:{_dur:.2f}s;font-size:{_size:.2f}rem;">{_ce}</span>'
+                )
+            _clap_html = f'<div class="aadp-clap-overlay">{"".join(_clap_spans)}</div>'
+        st.markdown(_clap_html + """
         <style>
+        @keyframes aadp-clap-rise {
+            0%   { transform: translateY(0) scale(0.75) rotate(-8deg); opacity: 0; }
+            12%  { opacity: 1; }
+            50%  { transform: translateY(-55vh) scale(1.12) rotate(8deg); opacity: 0.95; }
+            100% { transform: translateY(-108vh) scale(0.95) rotate(-6deg); opacity: 0; }
+        }
+        .aadp-clap-overlay {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            overflow: hidden;
+            z-index: 99999;
+        }
+        .aadp-clap-item {
+            position: fixed;
+            bottom: -48px;
+            opacity: 0;
+            user-select: none;
+            animation-name: aadp-clap-rise;
+            animation-timing-function: ease-out;
+            animation-fill-mode: forwards;
+        }
         @keyframes aadp-cel-pulse {
             0%, 100% { box-shadow: 0 0 18px rgba(46, 204, 113, 0.35), 0 0 36px rgba(212, 175, 55, 0.20); transform: scale(1); }
             50% { box-shadow: 0 0 28px rgba(46, 204, 113, 0.65), 0 0 54px rgba(212, 175, 55, 0.40); transform: scale(1.005); }
@@ -6181,7 +6217,7 @@ if st.session_state.get("active_page", "Análise Gráfica") == "Análise Gráfic
                 <div class="aadp-celebration-text">PARABÉNS! SUA UNIDADE ATINGIU A META DE 100% DAS AVALIAÇÕES ENCERRADAS.</div>
                 <div class="aadp-celebration-sub">Ciclo concluído com 100% de encerramento (""" + fmt_num(n_enc) + """ de """ + fmt_num(n_total) + """ avaliações).</div>
             </div>
-            <span class="aadp-celebration-icon">🎉</span>
+            <span class="aadp-celebration-icon">👏</span>
         </div>
         """, unsafe_allow_html=True)
     else:
