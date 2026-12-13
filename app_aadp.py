@@ -1606,8 +1606,15 @@ button[data-testid="stSidebarCollapseButton"],
 .main-title h1 {{ margin: 0; font-size: 2.1rem; font-weight: 800; color: var(--aadp-accent) !important; letter-spacing: 0.02em; }}
 .main-title p  {{ margin: 0; font-size: .9rem; opacity: .9; color: var(--aadp-text) !important; margin-top: 6px; }}
 
-/* ── CARDS CRYSTAL LIQUID (KPI, MÉTRICAS, ALERTAS, EXPANDERS, FORMULÁRIOS) ── */
+/* ── CARDS DO SISTEMA COM EFEITO PREENCHIMENTO LÍQUIDO (LIQUID FILL) ──────── */
+@keyframes aadp-liquid-wave {{
+  0%   {{ transform: rotate(0deg); }}
+  100% {{ transform: rotate(360deg); }}
+}}
 .kpi-card {{
+  --aadp-liquid-rgb: 155, 138, 92;
+  position: relative !important;
+  overflow: hidden !important;
   background: var(--aadp-card-bg) !important;
   backdrop-filter: blur(18px) saturate(165%) !important;
   -webkit-backdrop-filter: blur(18px) saturate(165%) !important;
@@ -1620,22 +1627,52 @@ button[data-testid="stSidebarCollapseButton"],
   transition: transform .25s cubic-bezier(0.22, 1, 0.36, 1), box-shadow .25s ease !important;
   text-align: center;
 }}
+.kpi-card > *,
+div[data-testid="metric-container"] > *,
+div[data-testid="stMetric"] > * {{
+  position: relative !important;
+  z-index: 1 !important;
+}}
+.kpi-card::before,
+div[data-testid="metric-container"]::before,
+div[data-testid="stMetric"]::before {{
+  content: "" !important;
+  position: absolute !important;
+  left: -60% !important;
+  top: 115% !important;
+  width: 220% !important;
+  height: 240% !important;
+  border-radius: 38% 42% 36% 44% !important;
+  background: radial-gradient(circle at 50% 25%, rgba(var(--aadp-liquid-rgb, 155, 138, 92), 0.34), rgba(var(--aadp-liquid-rgb, 155, 138, 92), 0.16) 65%, rgba(var(--aadp-liquid-rgb, 155, 138, 92), 0.24) 100%) !important;
+  pointer-events: none !important;
+  z-index: 0 !important;
+  opacity: 0 !important;
+  animation: aadp-liquid-wave 4.2s linear infinite !important;
+  transition: top 0.58s cubic-bezier(0.22, 1, 0.36, 1), border-radius 0.58s ease, opacity 0.28s ease !important;
+}}
+.kpi-card:hover::before,
+div[data-testid="metric-container"]:hover::before,
+div[data-testid="stMetric"]:hover::before {{
+  top: -55% !important;
+  border-radius: 22% !important;
+  opacity: 1 !important;
+}}
 .kpi-card:hover {{
   transform: translateY(-3px) !important;
-  box-shadow: 0 12px 34px rgba(155, 138, 92, 0.22), inset 0 1px 0 var(--aadp-card-shine) !important;
+  box-shadow: 0 12px 34px rgba(var(--aadp-liquid-rgb, 155, 138, 92), 0.28), inset 0 1px 0 var(--aadp-card-shine) !important;
 }}
 .kpi-card .label {{ font-size: .7rem; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--aadp-muted) !important; margin-bottom: 6px; }}
 .kpi-card .value {{ font-size: 1.9rem; font-weight: 800; line-height: 1; }}
 .kpi-card .sub   {{ font-size: .72rem; color: var(--aadp-muted) !important; margin-top: 4px; }}
 
-.kpi-total    {{ border-left-color: #9b8a5c !important; }} .kpi-total .value    {{ color: {_PAL["kpi_val_main"]} !important; }}
-.kpi-ca       {{ border-left-color: #9b8a5c !important; }} .kpi-ca .value       {{ color: {_PAL["kpi_val_main"]} !important; }}
-.kpi-np       {{ border-left-color: #8c6e42 !important; }} .kpi-np .value       {{ color: {_PAL["kpi_val_np"]} !important; }}
-.kpi-aberta   {{ border-left-color: #FF4444 !important; }} .kpi-aberta .value   {{ color: {_PAL["kpi_val_aberta"]} !important; }}
-.kpi-parc     {{ border-left-color: #FF8C00 !important; }} .kpi-parc .value     {{ color: {_PAL["kpi_val_parc"]} !important; }}
-.kpi-hom      {{ border-left-color: #FFD966 !important; }} .kpi-hom .value      {{ color: {_PAL["kpi_val_hom"]} !important; }}
-.kpi-enc      {{ border-left-color: #70AD47 !important; }} .kpi-enc .value      {{ color: {_PAL["kpi_val_enc"]} !important; }}
-.kpi-recurso  {{ border-left-color: #9B59B6 !important; }} .kpi-recurso .value  {{ color: {_PAL["kpi_val_rec"]} !important; }}
+.kpi-total    {{ --aadp-liquid-rgb: 155, 138, 92; border-left-color: #9b8a5c !important; }} .kpi-total .value    {{ color: {_PAL["kpi_val_main"]} !important; }}
+.kpi-ca       {{ --aadp-liquid-rgb: 155, 138, 92; border-left-color: #9b8a5c !important; }} .kpi-ca .value       {{ color: {_PAL["kpi_val_main"]} !important; }}
+.kpi-np       {{ --aadp-liquid-rgb: 140, 110, 66; border-left-color: #8c6e42 !important; }} .kpi-np .value       {{ color: {_PAL["kpi_val_np"]} !important; }}
+.kpi-aberta   {{ --aadp-liquid-rgb: 255, 68, 68;  border-left-color: #FF4444 !important; }} .kpi-aberta .value   {{ color: {_PAL["kpi_val_aberta"]} !important; }}
+.kpi-parc     {{ --aadp-liquid-rgb: 255, 140, 0;  border-left-color: #FF8C00 !important; }} .kpi-parc .value     {{ color: {_PAL["kpi_val_parc"]} !important; }}
+.kpi-hom      {{ --aadp-liquid-rgb: 255, 217, 102; border-left-color: #FFD966 !important; }} .kpi-hom .value      {{ color: {_PAL["kpi_val_hom"]} !important; }}
+.kpi-enc      {{ --aadp-liquid-rgb: 112, 173, 71; border-left-color: #70AD47 !important; }} .kpi-enc .value      {{ color: {_PAL["kpi_val_enc"]} !important; }}
+.kpi-recurso  {{ --aadp-liquid-rgb: 155, 89, 182; border-left-color: #9B59B6 !important; }} .kpi-recurso .value  {{ color: {_PAL["kpi_val_rec"]} !important; }}
 
 .kpi-active-total, .kpi-active-ca, .kpi-active-np, .kpi-active-enc,
 .kpi-active-aberta, .kpi-active-parc, .kpi-active-hom, .kpi-active-recurso {{
@@ -1657,11 +1694,15 @@ div[data-testid="stAlert"] {{
   box-shadow: var(--aadp-card-shadow) !important;
 }}
 div[data-testid="metric-container"], div[data-testid="stMetric"] {{
+  --aadp-liquid-rgb: 155, 138, 92;
+  position: relative !important;
+  overflow: hidden !important;
   padding: 14px 16px !important;
   transition: transform .22s ease, box-shadow .22s ease !important;
 }}
 div[data-testid="metric-container"]:hover, div[data-testid="stMetric"]:hover {{
   transform: translateY(-2px) !important;
+  box-shadow: 0 10px 28px rgba(155, 138, 92, 0.24), inset 0 1px 0 var(--aadp-card-shine) !important;
 }}
 
 .info-box {{
