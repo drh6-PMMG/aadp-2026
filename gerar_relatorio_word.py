@@ -31,7 +31,10 @@ COLOR_STATUS = {
     "Aberta": "#FF4D4D",
     "Parcialmente Encerrada": "#FF9F43",
     "Homologação": "#FED330",
-    "Encerrada": "#2DD4BF"
+    "EM PRAZO DE RECURSO": "#A29BFE",
+    "RECONSIDERAÇÃO COMISSÃO": "#9B59B6",
+    "AUTORIDADE RECURSAL": "#8E44AD",
+    "Encerrada": "#2DD4BF",
 }
 COLOR_COMISSAO = {
     "Comissão Atual": "#4B7BEC",
@@ -69,21 +72,26 @@ def create_status_pie(df_sub, filename):
     """Gera o gráfico de rosquinha (donut) para Status de Avaliação."""
     plt.figure(figsize=(6.2, 4.2))
     
-    ordered = ["Aberta", "Parcialmente Encerrada", "Homologação", "Encerrada"]
+    ordered = [
+        "Aberta", "Parcialmente Encerrada", "Homologação",
+        "EM PRAZO DE RECURSO", "RECONSIDERAÇÃO COMISSÃO", "AUTORIDADE RECURSAL",
+        "Encerrada",
+    ]
     counts = df_sub["Status Avaliação"].value_counts()
-    
+    all_statuses = ordered + [s for s in counts.index if s not in ordered]
+
     sizes = []
     colors = []
     legend_labels = []
-    
-    total = sum(counts.get(s, 0) for s in ordered)
-    
-    for status in ordered:
-        qty = counts.get(status, 0)
+
+    total = int(counts.sum())
+
+    for status in all_statuses:
+        qty = int(counts.get(status, 0))
         if qty > 0:
             pct = (qty / max(total, 1)) * 100
             sizes.append(qty)
-            colors.append(COLOR_STATUS.get(status, "#CCCCCC"))
+            colors.append(COLOR_STATUS.get(status, "#95A5A6"))
             legend_labels.append(f"{status}: {qty:,} ({pct:.1f}%)")
             
     if not sizes:
@@ -163,52 +171,49 @@ def create_comissao_bar(df_sub, filename):
     plt.savefig(filename, dpi=180, bbox_inches='tight')
     plt.close()
 
-def create_pending_units_bar(df, udi_udg_list, filename):
-    """Gera gráfico de pendências acumuladas por UDI/UDG (Em Aberto + Parcialmente Encerrada)."""
+def _create_pending_bar(df, group_col, unit_list, title, filename):
+    """Gera gráfico de pendências acumuladas (Em Aberto + Parcialmente Encerrada) agrupado por group_col."""
     plt.figure(figsize=(10, 4.5))
-    
-    # Filtra apenas registros pendentes
     df_pend = df[df["Status Avaliação"].isin(["Aberta", "Parcialmente Encerrada"])].copy()
-    
-    unit_totals = {}
-    for unit in udi_udg_list:
-        sub_df = df_pend[df_pend["Unidade RPM (Avaliado)"] == unit]
-        unit_totals[unit] = len(sub_df)
-        
-    # Ordena da maior para a menor pendência
+    unit_totals = {u: int((df_pend[group_col] == u).sum()) for u in unit_list}
     sorted_units = sorted(unit_totals.items(), key=lambda x: -x[1])
-    
-    # Plota se houver dados
+
     if sorted_units and any(val > 0 for _, val in sorted_units):
         names = [x[0] for x in sorted_units]
         values = [x[1] for x in sorted_units]
-        
         bars = plt.bar(names, values, color="#FF9F43", edgecolor='#E67E22', width=0.6)
-        
         ax = plt.gca()
         ax.spines['top'].set_visible(False)
         ax.spines['right'].set_visible(False)
         ax.spines['left'].set_visible(False)
         ax.yaxis.set_visible(False)
-        
         plt.xticks(rotation=45, ha='right', fontsize=9, fontname="Arial")
-        
         for bar in bars:
             height = bar.get_height()
             if height > 0:
                 plt.text(
-                    bar.get_x() + bar.get_width()/2.0,
-                    height + max(1, sum(values)*0.005),
+                    bar.get_x() + bar.get_width() / 2.0,
+                    height + max(1, sum(values) * 0.005),
                     f"{int(height):,}",
                     ha='center', va='bottom', fontsize=8, fontweight='bold', fontname="Arial"
                 )
     else:
-        plt.text(0.5, 0.5, "Nenhuma pendência pendente no Estado", ha='center', va='center', fontsize=12)
-        
-    plt.title("Volume de Pendências por Unidade (UDI/UDG)", fontsize=12, fontweight='bold', fontname="Arial", pad=15)
+        plt.text(0.5, 0.5, "Nenhuma pendência no escopo selecionado", ha='center', va='center', fontsize=12)
+
+    plt.title(title, fontsize=12, fontweight='bold', fontname="Arial", pad=15)
     plt.tight_layout()
     plt.savefig(filename, dpi=180, bbox_inches='tight')
     plt.close()
+
+
+def create_pending_units_bar(df, udi_udg_list, filename):
+    """Gera gráfico de pendências acumuladas por UDI/UDG (Em Aberto + Parcialmente Encerrada)."""
+    _create_pending_bar(df, "Unidade RPM (Avaliado)", udi_udg_list, "Volume de Pendências por Unidade (UDI/UDG)", filename)
+
+
+def create_pending_subunits_bar(df, sub_unit_list, filename):
+    """Gera gráfico de pendências acumuladas por Subunidade (Em Aberto + Parcialmente Encerrada)."""
+    _create_pending_bar(df, "Unidade Principal (Avaliado)", sub_unit_list, "Volume de Pendências por Subunidade", filename)
 
 def generate_word_report(df_source: pd.DataFrame, report_mode: str, selected_rpms: list = None, user_role: str = "ADMINISTRADOR") -> bytes:
     """Processa os dados e cria o relatório Word em bytes."""

@@ -1759,7 +1759,7 @@ ul[data-baseweb="menu"] li, ul[data-baseweb="menu"] li * {{
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 4px 14px rgba(0, 0, 0, 0.16);
 }}
 
-/* ── TODOS OS BOTÕES EM ESTILO CRYSTAL LIQUID ──────────────────────────────── */
+/* ── TODOS OS BOTÕES EM ESTILO VIDRO QUEBRADO (SHATTERED GLASS) ──────────────── */
 .stButton button,
 .stDownloadButton button,
 .stFormSubmitButton button,
@@ -1767,52 +1767,87 @@ button[data-testid="baseButton-secondary"],
 button[data-testid="baseButton-primary"],
 button[data-testid="stBaseButton-secondary"],
 button[data-testid="stBaseButton-primary"] {{
-  background: var(--aadp-btn-bg) !important;
+  position: relative !important;
+  overflow: hidden !important;
+  background:
+    linear-gradient(125deg, rgba(255,255,255,0.18) 0%, rgba(255,255,255,0.02) 38%, rgba(255,255,255,0.11) 62%, rgba(255,255,255,0.01) 100%),
+    var(--aadp-btn-bg) !important;
   color: var(--aadp-text) !important;
-  border: 1px solid var(--aadp-btn-border) !important;
-  border-top: 1px solid var(--aadp-card-shine) !important;
-  border-radius: 22px !important;
+  border: 1px solid rgba(255, 255, 255, 0.28) !important;
+  border-top: 1.5px solid rgba(255, 255, 255, 0.52) !important;
+  border-left: 1.5px solid rgba(255, 255, 255, 0.36) !important;
+  border-radius: 6px 14px 5px 12px !important;
   padding: 8px 20px !important;
   font-weight: 600 !important;
   font-size: 0.9rem !important;
-  box-shadow: inset 0 1px 1px var(--aadp-card-shine), 0 6px 18px rgba(0, 0, 0, 0.14) !important;
-  backdrop-filter: blur(16px) saturate(165%) !important;
-  -webkit-backdrop-filter: blur(16px) saturate(165%) !important;
-  transition: all 0.26s cubic-bezier(0.22, 1, 0.36, 1) !important;
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.45),
+    inset -2px -2px 6px rgba(0, 0, 0, 0.22),
+    0 6px 18px rgba(0, 0, 0, 0.22) !important;
+  backdrop-filter: blur(12px) contrast(1.08) saturate(145%) !important;
+  -webkit-backdrop-filter: blur(12px) contrast(1.08) saturate(145%) !important;
+  transition: all 0.24s cubic-bezier(0.22, 1, 0.36, 1) !important;
   letter-spacing: 0.02em !important;
+}}
+.stButton button::before,
+.stDownloadButton button::before,
+.stFormSubmitButton button::before {{
+  content: "" !important;
+  position: absolute !important;
+  inset: 0 !important;
+  pointer-events: none !important;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 80' preserveAspectRatio='none'><g stroke='rgba(255,255,255,0.34)' stroke-width='0.9' fill='none'><path d='M0,18 L52,32 L98,10 L146,38 L198,16 L240,28'/><path d='M52,32 L36,80'/><path d='M98,10 L114,48 L88,80'/><path d='M146,38 L162,80'/><path d='M198,16 L214,54 L240,62'/><path d='M114,48 L146,38'/></g><polygon points='52,32 98,10 114,48' fill='rgba(255,255,255,0.06)'/><polygon points='146,38 198,16 214,54 162,80' fill='rgba(255,255,255,0.04)'/></svg>") !important;
+  background-size: 100% 100% !important;
+  opacity: 0.85 !important;
+  z-index: 0 !important;
 }}
 .stButton button *,
 .stDownloadButton button *,
 .stFormSubmitButton button * {{
+  position: relative !important;
+  z-index: 1 !important;
   color: var(--aadp-text) !important;
 }}
 .stButton button:hover,
 .stDownloadButton button:hover,
 .stFormSubmitButton button:hover {{
-  background: var(--aadp-btn-hover) !important;
-  border-color: rgba(155, 138, 92, 0.65) !important;
-  box-shadow: inset 0 1px 2px var(--aadp-card-shine), 0 8px 24px rgba(155, 138, 92, 0.28) !important;
+  background:
+    linear-gradient(125deg, rgba(255,255,255,0.24) 0%, rgba(255,255,255,0.04) 40%, rgba(212,175,55,0.16) 72%, rgba(255,255,255,0.06) 100%),
+    var(--aadp-btn-hover) !important;
+  border-color: rgba(212, 175, 55, 0.72) !important;
+  box-shadow:
+    inset 0 1px 2px rgba(255, 255, 255, 0.58),
+    0 8px 24px rgba(155, 138, 92, 0.32) !important;
   transform: translateY(-2px) !important;
+}}
+.stButton button:hover::before,
+.stDownloadButton button:hover::before,
+.stFormSubmitButton button:hover::before {{
+  opacity: 1 !important;
 }}
 .stButton button:active,
 .stDownloadButton button:active,
 .stFormSubmitButton button:active {{
-  transform: translateY(1px) !important;
+  transform: translateY(1px) scale(0.99) !important;
 }}
 
-/* Botões Primários Crystal Gold */
+/* Botões Primários Vidro Quebrado Gold */
 .stButton button[kind="primary"],
 .stButton button[data-testid="baseButton-primary"],
 .stButton button[data-testid="stBaseButton-primary"],
 .stDownloadButton button[kind="primary"],
 .stFormSubmitButton button[kind="primary"] {{
-  background: var(--aadp-btn-primary) !important;
-  border: 1px solid rgba(155, 138, 92, 0.65) !important;
-  border-top: 1px solid var(--aadp-card-shine) !important;
-  box-shadow: inset 0 1px 2px var(--aadp-card-shine), 0 6px 20px rgba(155, 138, 92, 0.26) !important;
+  background:
+    linear-gradient(130deg, rgba(255,255,255,0.20) 0%, rgba(255,255,255,0.03) 45%, rgba(212,175,55,0.18) 100%),
+    var(--aadp-btn-primary) !important;
+  border: 1px solid rgba(212, 175, 55, 0.68) !important;
+  border-top: 1.5px solid rgba(255, 255, 255, 0.55) !important;
+  box-shadow:
+    inset 0 1px 2px rgba(255, 255, 255, 0.45),
+    0 6px 20px rgba(155, 138, 92, 0.28) !important;
 }}
 
-/* Botões de Legenda Interativa Crystal Liquid */
+/* Botões de Legenda Interativa */
 button[aria-label="🟢 Encerrada"] {{ background: rgba(112, 173, 71, 0.20) !important; border: 1px solid #70AD47 !important; box-shadow: 0 0 12px rgba(112, 173, 71, 0.30) !important; }}
 button[aria-label="🔴 Aberta"] {{ background: rgba(255, 68, 68, 0.20) !important; border: 1px solid #FF4444 !important; box-shadow: 0 0 12px rgba(255, 68, 68, 0.30) !important; }}
 button[aria-label="🟠 Parcialmente Encerrada"] {{ background: rgba(255, 140, 0, 0.20) !important; border: 1px solid #FF8C00 !important; box-shadow: 0 0 12px rgba(255, 140, 0, 0.30) !important; }}
@@ -1822,16 +1857,18 @@ button[aria-label="⚪ Aberta"],
 button[aria-label="⚪ Parcialmente Encerrada"],
 button[aria-label="⚪ Homologação"] {{ opacity: 0.58 !important; }}
 
-/* Botões da Barra Horizontal de Navegação Crystal Liquid */
+/* Botões da Barra Horizontal de Navegação Vidro Quebrado */
 div.element-container:has(.main-nav-marker) + div[data-testid="stHorizontalBlock"] button,
 div.element-container:has(.main-nav-marker) + div.element-container button,
 div.element-container:has(.main-nav-marker) + div button {{
-  background: var(--aadp-card-bg) !important;
-  backdrop-filter: blur(18px) saturate(165%) !important;
-  -webkit-backdrop-filter: blur(18px) saturate(165%) !important;
-  border: 1px solid var(--aadp-card-border) !important;
-  border-top: 1px solid var(--aadp-card-shine) !important;
-  border-radius: 14px !important;
+  background:
+    linear-gradient(125deg, rgba(255,255,255,0.16) 0%, rgba(255,255,255,0.02) 45%, rgba(255,255,255,0.10) 100%),
+    var(--aadp-card-bg) !important;
+  backdrop-filter: blur(14px) contrast(1.08) saturate(150%) !important;
+  -webkit-backdrop-filter: blur(14px) contrast(1.08) saturate(150%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.26) !important;
+  border-top: 1.5px solid rgba(255, 255, 255, 0.48) !important;
+  border-radius: 6px 12px 6px 12px !important;
   color: var(--aadp-text) !important;
   font-weight: 600 !important;
   padding: 6px 4px !important;
