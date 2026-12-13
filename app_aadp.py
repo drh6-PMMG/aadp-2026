@@ -9692,6 +9692,8 @@ if active_page == "Relatórios":
                 if st.button("🚀 Gerar e Baixar Relatório Word", key="btn_word_gen", type="primary", use_container_width=True):
                     with st.spinner("⏳ Gerando relatório executivo Word com gráficos... (Isso pode levar alguns instantes)"):
                         try:
+                            import importlib, gerar_relatorio_word as _grw_mod
+                            importlib.reload(_grw_mod)
                             from gerar_relatorio_word import generate_word_report
                             mode_code = "geral_rpm" if "Geral RPM" in rel_scope else "geral_subordinadas" if "Geral Subordinadas" in rel_scope else "especifica"
                             doc_bytes = generate_word_report(df_word, mode_code, selected_rpms, user_role=active_role)
@@ -9750,6 +9752,8 @@ if active_page == "Relatórios":
                         key="word_prev_type"
                     )
                 
+                import importlib, gerar_relatorio_word as _grw_mod
+                importlib.reload(_grw_mod)
                 from gerar_relatorio_word import create_status_pie, create_comissao_bar, create_pending_units_bar
                 import tempfile
                 
