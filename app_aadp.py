@@ -5663,7 +5663,6 @@ with st.sidebar:
     pages.extend([
         ("📋 Dados Gerais", "Dados Gerais"),
         ("⏳ Avaliações Pendentes", "Avaliações Pendentes"),
-        ("👥 Avaliadores Pendentes", "Avaliadores Pendentes"),
     ])
 
     # P1 e SADM não possuem acesso às opções de exportação/relatórios
@@ -5714,6 +5713,9 @@ with st.sidebar:
 
         
 
+
+    if st.session_state.active_page == "Avaliadores Pendentes":
+        st.session_state.active_page = "Avaliações Pendentes"
 
     if st.session_state.active_page == "Controle do CDP" and sidebar_active_role.upper() not in ("ADMINISTRADOR", "GESTOR", "P1", "SADM"):
         st.session_state.active_page = "Análise Gráfica"
@@ -6011,8 +6013,8 @@ if data_ok:
     df = apply_filters(df_full, rpm_filter, unid_filter, sit_com_filter, status_filter, cert_filter)
     
     PAGES_WITH_FILTER = [
-        "Análise Gráfica", "Dados Gerais", "Avaliações Pendentes", 
-        "Avaliadores Pendentes", "Gerar Relatório", "Relatório Word"
+        "Análise Gráfica", "Dados Gerais", "Avaliações Pendentes",
+        "Gerar Relatório", "Relatório Word"
     ]
     if st.session_state.get("active_page", "") in PAGES_WITH_FILTER:
         df_full = df_full[df_full["Sit. Funcional"].isin(SITUACOES_ALVO)].copy()
@@ -6269,7 +6271,6 @@ if main_active_role.upper() in ("ADMINISTRADOR", "GESTOR", "P1", "SADM"):
 main_nav_pages.extend([
     ("📋\nDados Gerais", "Dados Gerais"),
     ("⏳\nAvaliações Pendentes", "Avaliações Pendentes"),
-    ("👥\nAvaliadores Pendentes", "Avaliadores Pendentes"),
 ])
 
 if main_active_role not in ("P1", "SADM"):
@@ -7166,18 +7167,10 @@ if active_page == "Avaliações Pendentes":
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-
-
-# TAB 4 — AVALIADORES PENDENTES
-
-
+# SEÇÃO DISCRICIONÁRIA — AVALIADORES PENDENTES (integrada em Avaliações Pendentes)
 # ══════════════════════════════════════════════════════════════════════════════
-
-
-if active_page == "Avaliadores Pendentes":
-
-
-    st.markdown("### 👥 Avaliadores Pendentes")
+    st.markdown("---")
+    st.markdown("### 👥 Avaliadores Pendentes — Detalhamento por Avaliador")
 
 
 
