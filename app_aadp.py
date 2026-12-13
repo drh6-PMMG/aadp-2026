@@ -5652,14 +5652,15 @@ with st.sidebar:
     st.markdown("#### 🧭 Páginas")
 
 
-    pages = []
-    
+    pages = [
+        ("📊 Análise Gráfica", "Análise Gráfica"),
+    ]
+
     if sidebar_active_role.upper() in ("ADMINISTRADOR", "GESTOR", "P1", "SADM"):
         pages.append(("🚨 Análise de Comissões", "Comissões"))
         pages.append(("🎯 Controle do CDP", "Controle do CDP"))
 
     pages.extend([
-        ("📊 Análise Gráfica", "Análise Gráfica"),
         ("📋 Dados Gerais", "Dados Gerais"),
         ("⏳ Avaliações Pendentes", "Avaliações Pendentes"),
         ("👥 Avaliadores Pendentes", "Avaliadores Pendentes"),
@@ -6257,14 +6258,15 @@ st.markdown("<div class='main-nav-marker' style='margin-bottom: 15px;'></div>", 
 # ─────────────────────── HORIZONTAL NAVIGATION TABS ──────────────────────────
 main_active_role = st.session_state.get("simulated_role", st.session_state.user_role) if st.session_state.get("simulation_active", False) else st.session_state.user_role
 
-main_nav_pages = []
+main_nav_pages = [
+    ("📊\nAnálise Gráfica", "Análise Gráfica"),
+]
 
 if main_active_role.upper() in ("ADMINISTRADOR", "GESTOR", "P1", "SADM"):
     main_nav_pages.append(("🚨\nAnálise de Comissões", "Comissões"))
     main_nav_pages.append(("🎯\nControle do CDP", "Controle do CDP"))
 
 main_nav_pages.extend([
-    ("📊\nAnálise Gráfica", "Análise Gráfica"),
     ("📋\nDados Gerais", "Dados Gerais"),
     ("⏳\nAvaliações Pendentes", "Avaliações Pendentes"),
     ("👥\nAvaliadores Pendentes", "Avaliadores Pendentes"),
