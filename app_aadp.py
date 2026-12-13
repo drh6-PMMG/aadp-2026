@@ -5661,15 +5661,12 @@ with st.sidebar:
         pages.append(("🎯 Controle do CDP", "Controle do CDP"))
 
     pages.extend([
-        ("📋 Dados Gerais", "Dados Gerais"),
         ("⏳ Avaliações Pendentes", "Avaliações Pendentes"),
     ])
 
-    # P1 e SADM não possuem acesso às opções de exportação/relatórios
-    if sidebar_active_role not in ("P1", "SADM"):
-        pages.append(("📥 Gerar Relatório", "Gerar Relatório"))
+    # SADM não possui acesso às opções de exportação/relatórios; P1 acessa apenas Relatório Gerencial (Word) dentro de Relatórios
     if sidebar_active_role not in ("SADM",):
-        pages.append(("📄 Relatório Word", "Relatório Word"))
+        pages.append(("📥 Relatórios", "Relatórios"))
 
     # Auditoria de Notas: visível para ADMINISTRADOR, GESTOR, P1 e SADM
     if sidebar_active_role.upper() in ("ADMINISTRADOR", "GESTOR", "P1", "SADM"):
@@ -5716,6 +5713,10 @@ with st.sidebar:
 
     if st.session_state.active_page == "Avaliadores Pendentes":
         st.session_state.active_page = "Avaliações Pendentes"
+    if st.session_state.active_page == "Dados Gerais":
+        st.session_state.active_page = "Análise Gráfica"
+    if st.session_state.active_page in ("Relatório Word", "Gerar Relatório"):
+        st.session_state.active_page = "Relatórios"
 
     if st.session_state.active_page == "Controle do CDP" and sidebar_active_role.upper() not in ("ADMINISTRADOR", "GESTOR", "P1", "SADM"):
         st.session_state.active_page = "Análise Gráfica"
@@ -5729,9 +5730,7 @@ with st.sidebar:
         
 
 
-    if st.session_state.active_page == "Gerar Relatório" and sidebar_active_role in ("P1", "SADM"):
-        st.session_state.active_page = "Análise Gráfica"
-    elif st.session_state.active_page == "Relatório Word" and sidebar_active_role in ("SADM",):
+    if st.session_state.active_page == "Relatórios" and sidebar_active_role in ("SADM",):
         st.session_state.active_page = "Análise Gráfica"
 
 
@@ -6013,8 +6012,7 @@ if data_ok:
     df = apply_filters(df_full, rpm_filter, unid_filter, sit_com_filter, status_filter, cert_filter)
     
     PAGES_WITH_FILTER = [
-        "Análise Gráfica", "Dados Gerais", "Avaliações Pendentes",
-        "Gerar Relatório", "Relatório Word"
+        "Análise Gráfica", "Avaliações Pendentes", "Relatórios"
     ]
     if st.session_state.get("active_page", "") in PAGES_WITH_FILTER:
         df_full = df_full[df_full["Sit. Funcional"].isin(SITUACOES_ALVO)].copy()
@@ -6305,13 +6303,11 @@ if main_active_role.upper() in ("ADMINISTRADOR", "GESTOR", "P1", "SADM"):
     main_nav_pages.append(("🎯\nControle do CDP", "Controle do CDP"))
 
 main_nav_pages.extend([
-    ("📋\nDados Gerais", "Dados Gerais"),
     ("⏳\nAvaliações Pendentes", "Avaliações Pendentes"),
 ])
 
-if main_active_role not in ("P1", "SADM"):
-    main_nav_pages.append(("📥\nGerar Relatório", "Gerar Relatório"))
-    main_nav_pages.append(("📄\nRelatório Word", "Relatório Word"))
+if main_active_role not in ("SADM",):
+    main_nav_pages.append(("📥\nRelatórios", "Relatórios"))
 
 if main_active_role.upper() in ("ADMINISTRADOR", "GESTOR", "P1", "SADM"):
     main_nav_pages.append(("📊\nAuditoria de Notas", "Auditoria de Notas"))
@@ -6940,80 +6936,6 @@ if active_page == "Análise Gráfica":
 
 
             st.info("Sem dados de datas disponíveis para o gráfico de linha do tempo.")
-
-
-
-
-
-# ══════════════════════════════════════════════════════════════════════════════
-
-
-# TAB 2 — DADOS GERAIS
-
-
-# ══════════════════════════════════════════════════════════════════════════════
-
-
-if active_page == "Dados Gerais":
-
-
-    st.markdown(f"### 📋 Dados Gerais — {fmt_num(len(df))} avaliações")
-
-
-    cols_d = [
-
-
-        # Avaliado
-
-
-        "nrPM (Avaliado)", "Posto/Grad. (Avaliado)", "Nome (Avaliado)",
-
-
-        "Unidade RPM (Avaliado)", "Unidade Principal (Avaliado)", "Local/Unidade (Avaliado)",
-
-
-        "Sit. Funcional",
-
-
-        # Datas e Certificação (sem notas/conceitos)
-
-
-        "Data AV1", "Data AV2", "Data HOM", "Certificação Homologador",
-
-
-        # Avaliador 1
-
-
-        "nrPM (Av1)", "Posto (Av1)", "Nome (Av1)", "RPM (Av1)", "Unid. Principal (Av1)",
-
-
-        # Avaliador 2
-
-
-        "nrPM (Av2)", "Posto (Av2)", "Nome (Av2)", "RPM (Av2)", "Unid. Principal (Av2)",
-
-
-        # Homologador
-
-
-        "nrPM (Hom)", "Posto (Hom)", "Nome (Hom)", "RPM (Hom)", "Unid. Principal (Hom)",
-
-
-        # Status
-
-
-        "Situação Comissão", "Status Avaliação",
-
-
-    ]
-
-
-    cols_d = [c for c in cols_d if c in df.columns]
-
-
-    safe_df(df[cols_d].style.map(color_status,subset=["Status Avaliação"])
-                            .map(color_sit,   subset=["Situação Comissão"]), height=540,
-            show_download=True, download_name=f"avaliacoes_filtradas_{now_br().strftime('%Y%m%d_%H%M')}")
 
 
 
@@ -9601,14 +9523,12 @@ def _gerar_zip_bytes(df_full: pd.DataFrame, modo: str, units_sel: list) -> tuple
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-# TAB 5 — GERAR RELATÓRIO EXCEL
+# TAB 5 — RELATÓRIOS (EXCEL + RELATÓRIO GERENCIAL WORD)
 # ══════════════════════════════════════════════════════════════════════════════
-if active_page == "Gerar Relatório":
-    st.markdown("### 📥 Gerar Relatório Excel")
-    
-    if active_role in ("P1", "SADM"):
-        st.warning("⚠️ Você não possui permissão para acessar esta funcionalidade.")
-    else:
+if active_page == "Relatórios":
+    st.markdown("### 📥 Relatórios")
+    if active_role not in ("P1", "SADM"):
+        st.markdown("#### 📊 Relatório Excel (.xlsx / .zip)")
         if "excel_modo_rel" not in st.session_state:
             st.session_state.excel_modo_rel = "Completo"
             
@@ -9673,10 +9593,12 @@ if active_page == "Gerar Relatório":
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-# TAB 6 — HOMOLOGAÇÃO RELATÓRIO WORD (.DOCX)
+# SEÇÃO WORD (.DOCX) — integrada em Relatórios
 # ══════════════════════════════════════════════════════════════════════════════
-if active_page == "Relatório Word":
-    st.markdown("### 📄 Relatório Word (.docx)")
+if active_page == "Relatórios":
+    if active_role not in ("P1", "SADM"):
+        st.markdown("---")
+    st.markdown("#### 📄 Relatório Gerencial (Word)")
     df_word = df_full
                 
     if df_word is not None:
