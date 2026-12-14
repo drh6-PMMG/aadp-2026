@@ -6133,7 +6133,10 @@ logo_html = f'<img src="data:image/png;base64,{logo_base64}" style="width: 100%;
 
 
 
-st.markdown(f'<div class="main-title">{logo_html}<div style="margin-top: 10px;"><h1 style="font-size: 2.3rem; margin: 0; font-weight: 800; color: #9b8a5c; text-transform: uppercase;">Painel de Controle AADP</h1><p style="font-size: 1.05rem; margin: 5px 0 0 0; color: #e5dccb; font-weight: 500;">Polícia Militar de Minas Gerais · Resolução 5458/2025</p><p style="font-size: 0.9rem; margin-top: 8px; color: #a0a0a0; font-style: italic;">Dados consolidados em {last_mod_str}</p></div></div>', unsafe_allow_html=True)
+_hdr_y = str(st.session_state.get("selected_year") or "2026")
+_hdr_grp_txt = "Militares RECONDUZIDOS" if grupo_ativo() == "RECONDUZIDO" else "Militares ATIVA"
+_hdr_ciclo = f"{_hdr_grp_txt} — AADP {_hdr_y}"
+st.markdown(f'<div class="main-title">{logo_html}<div style="margin-top: 10px;"><h1 style="font-size: 2.3rem; margin: 0; font-weight: 800; color: #9b8a5c; text-transform: uppercase;">Painel de Controle AADP</h1><p style="font-size: 1.6rem; margin: 4px 0 2px 0; font-weight: 700; color: #d4af37; letter-spacing: 0.4px;">{_hdr_ciclo}</p><p style="font-size: 1.05rem; margin: 5px 0 0 0; color: #e5dccb; font-weight: 500;">Polícia Militar de Minas Gerais · Resolução 5458/2025</p><p style="font-size: 0.9rem; margin-top: 8px; color: #a0a0a0; font-style: italic;">Dados consolidados em {last_mod_str}</p></div></div>', unsafe_allow_html=True)
 
 
 
