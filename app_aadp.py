@@ -298,7 +298,7 @@ def run_grades_audit(xlsx_path, csv_path, drive_geral_id=None, drive_master_xlsx
 
 
 
-def build_audit_data_from_geral(csv_path):
+def build_audit_data_from_geral(csv_path, ano="2026"):
     import csv
     import os
     import pandas as pd
@@ -309,12 +309,20 @@ def build_audit_data_from_geral(csv_path):
 
     com_map = {}
     try:
-        cache_dir = os.path.join(tempfile.gettempdir(), "aadp_drive_cache")
+        base_dir = os.path.dirname(os.path.abspath(__file__))
+        cache_dir_y = os.path.join(tempfile.gettempdir(), f"aadp_drive_cache_{ano}")
+        cache_dir_leg = os.path.join(tempfile.gettempdir(), "aadp_drive_cache")
         sirh_paths = [
-            os.path.join(cache_dir, "COM_AADP_2026.xlsx"),
-            os.path.join(os.path.dirname(os.path.abspath(__file__)), "COM_AADP_2026.xlsx")
+            os.path.join(cache_dir_y, f"COM_AADP_{ano}.xlsx"),
+            os.path.join(base_dir, f"DADOS AADP {ano}", f"COM_AADP_{ano}.xlsx"),
+            os.path.join(cache_dir_leg, f"COM_AADP_{ano}.xlsx"),
+            os.path.join(base_dir, f"COM_AADP_{ano}.xlsx"),
+            os.path.join(cache_dir_y, "COM_AADP_2026.xlsx"),
+            os.path.join(base_dir, "DADOS AADP 2026", "COM_AADP_2026.xlsx"),
+            os.path.join(cache_dir_leg, "COM_AADP_2026.xlsx"),
+            os.path.join(base_dir, "COM_AADP_2026.xlsx"),
         ]
-        sirh_file = next((p for p in sirh_paths if os.path.exists(p)), None)
+        sirh_file = next((p for p in sirh_paths if os.path.exists(p) and os.path.getsize(p) > 0), None)
         if sirh_file:
             df_com = pd.read_excel(sirh_file, dtype=str)
             df_com.columns = [str(c).strip() for c in df_com.columns]
@@ -709,11 +717,14 @@ def build_audit_data_from_geral(csv_path):
     missing_pms = set(com_map.keys()) - set(pm_evals.keys())
     if missing_pms:
         base_dir = os.path.dirname(os.path.abspath(__file__))
-        cache_dir = os.path.join(tempfile.gettempdir(), "aadp_drive_cache")
+        cache_dir_y = os.path.join(tempfile.gettempdir(), f"aadp_drive_cache_{ano}")
+        cache_dir_leg = os.path.join(tempfile.gettempdir(), "aadp_drive_cache")
         possible_paths = [
+            os.path.join(base_dir, f"DADOS AADP {ano}", "SIGEF.csv"),
+            os.path.join(cache_dir_y, "SIGEF.csv"),
             os.path.join(base_dir, "dados", "SIGEF.csv"),
             os.path.join(base_dir, "SIGEF.csv"),
-            os.path.join(cache_dir, "SIGEF.csv")
+            os.path.join(cache_dir_leg, "SIGEF.csv"),
         ]
         si_path = next((p for p in possible_paths if os.path.exists(p) and os.path.getsize(p) > 0), None)
         
@@ -809,18 +820,21 @@ def build_audit_data_from_geral(csv_path):
     return pd.DataFrame(rows_audit)
 
 
-def append_sigef_to_audit(df):
+def append_sigef_to_audit(df, ano="2026"):
     import os, csv
     import pandas as pd
     import tempfile
     
     base_dir = os.path.dirname(os.path.abspath(__file__))
-    cache_dir = os.path.join(tempfile.gettempdir(), "aadp_drive_cache")
+    cache_dir_y = os.path.join(tempfile.gettempdir(), f"aadp_drive_cache_{ano}")
+    cache_dir_leg = os.path.join(tempfile.gettempdir(), "aadp_drive_cache")
     
     possible_paths = [
+        os.path.join(base_dir, f"DADOS AADP {ano}", "SIGEF.csv"),
+        os.path.join(cache_dir_y, "SIGEF.csv"),
         os.path.join(base_dir, "dados", "SIGEF.csv"),
         os.path.join(base_dir, "SIGEF.csv"),
-        os.path.join(cache_dir, "SIGEF.csv")
+        os.path.join(cache_dir_leg, "SIGEF.csv"),
     ]
     
     si_path = next((p for p in possible_paths if os.path.exists(p) and os.path.getsize(p) > 0), None)
@@ -1005,8 +1019,8 @@ def load_audit_excel(xlsx_path, drive_master_xlsx_id=None, ano="2026"):
 
     if csv_to_use:
         try:
-            df = build_audit_data_from_geral(csv_to_use)
-            df = append_sigef_to_audit(df)
+            df = build_audit_data_from_geral(csv_to_use, ano=ano)
+            df = append_sigef_to_audit(df, ano=ano)
             return df, None
         except Exception:
             pass
